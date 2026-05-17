@@ -1,0 +1,26 @@
+# Binaries
+belay
+*.exe
+
+# Build output
+dist/
+web/dist/
+
+# Environment
+.env
+
+# Go
+vendor/
+
+# Node
+web/node_modules/
+
+# Editor
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# OS
+.DS_Store
+Thumbs.db
