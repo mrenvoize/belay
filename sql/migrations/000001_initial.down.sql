@@ -1,0 +1,16 @@
+DROP TABLE IF EXISTS dual_supervision_assignments;
+DROP TABLE IF EXISTS booking_assignments;
+DROP TABLE IF EXISTS bookings;
+DROP TABLE IF EXISTS availability_responses;
+DROP TABLE IF EXISTS availability_polls;
+DROP TABLE IF EXISTS enquiry_activities;
+DROP TABLE IF EXISTS enquiries;
+DROP TABLE IF EXISTS instructor_qualifications;
+DROP TABLE IF EXISTS instructors;
+DROP TABLE IF EXISTS activities;
+DROP TABLE IF EXISTS sites;
+DROP TABLE IF EXISTS sessions;
+DROP TABLE IF EXISTS magic_links;
+DROP TABLE IF EXISTS instructor_calendar_tokens;
+DROP TABLE IF EXISTS organisations;
+DROP EXTENSION IF EXISTS "pgcrypto";
