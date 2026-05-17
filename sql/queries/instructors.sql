@@ -1,0 +1,62 @@
+-- name: CreateInstructor :one
+INSERT INTO instructors (
+    organisation_id, name, email, phone, telegram_chat_id, notification_channel
+) VALUES (
+    $1, $2, $3, $4, $5, $6
+) RETURNING *;
+
+-- name: GetInstructor :one
+SELECT * FROM instructors WHERE id = $1;
+
+-- name: GetInstructorByEmail :one
+SELECT * FROM instructors WHERE email = $1;
+
+-- name: ListInstructors :many
+SELECT * FROM instructors
+WHERE organisation_id = $1
+  AND ($2::boolean IS NULL OR active = $2)
+ORDER BY name;
+
+-- name: UpdateInstructor :one
+UPDATE instructors
+SET name = $2,
+    email = $3,
+    phone = $4,
+    telegram_chat_id = $5,
+    notification_channel = $6
+WHERE id = $1
+RETURNING *;
+
+-- name: DeactivateInstructor :one
+UPDATE instructors SET active = false WHERE id = $1 RETURNING *;
+
+-- name: UpsertQualification :one
+INSERT INTO instructor_qualifications (instructor_id, activity_id, level, qualified_at, expires_at)
+VALUES ($1, $2, $3, $4, $5)
+ON CONFLICT (instructor_id, activity_id)
+DO UPDATE SET level = EXCLUDED.level, qualified_at = EXCLUDED.qualified_at, expires_at = EXCLUDED.expires_at
+RETURNING *;
+
+-- name: GetQualificationsByInstructor :many
+SELECT iq.*, a.name AS activity_name
+FROM instructor_qualifications iq
+JOIN activities a ON a.id = iq.activity_id
+WHERE iq.instructor_id = $1;
+
+-- name: GetQualificationsByActivity :many
+SELECT iq.*, i.name AS instructor_name
+FROM instructor_qualifications iq
+JOIN instructors i ON i.id = iq.instructor_id
+WHERE iq.activity_id = $1 AND i.active = true;
+
+-- name: GetQualifiedInstructorsForActivities :many
+SELECT DISTINCT i.*
+FROM instructors i
+JOIN instructor_qualifications iq ON iq.instructor_id = i.id
+WHERE iq.activity_id = ANY($1::uuid[])
+  AND i.active = true
+  AND i.organisation_id = $2;
+
+-- name: GetInstructorQualificationForActivity :one
+SELECT * FROM instructor_qualifications
+WHERE instructor_id = $1 AND activity_id = $2;
