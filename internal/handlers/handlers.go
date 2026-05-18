@@ -1,12 +1,16 @@
 package handlers
 
 import (
+	"context"
 	"encoding/json"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/martinrenvoize/belay/internal/config"
 	"github.com/martinrenvoize/belay/internal/db"
@@ -37,6 +41,7 @@ func NewRouter(pool *pgxpool.Pool, cfg *config.Config) http.Handler {
 	r.Post("/enquiries", h.CreateEnquiry)
 	r.Get("/poll/{token}", h.GetPoll)
 	r.Post("/poll/{token}", h.SubmitPoll)
+	r.Get("/ical/{token}", h.InstructorCalendar)
 
 	// Requires valid session
 	r.Group(func(r chi.Router) {
@@ -106,4 +111,72 @@ func writeError(w http.ResponseWriter, status int, msg string) {
 // isSecure reports whether the base URL uses HTTPS, used to set the Secure cookie flag.
 func isSecure(baseURL string) bool {
 	return strings.HasPrefix(baseURL, "https://")
+}
+
+// StartBackgroundJobs launches poll expiry and reminder goroutines. Call once from main.
+func StartBackgroundJobs(ctx context.Context, pool *pgxpool.Pool, cfg *config.Config) {
+	q := db.New(pool)
+	email := notify.NewEmailNotifier(cfg.SMTPHost, cfg.SMTPPort, cfg.SMTPUser, cfg.SMTPPass, cfg.SMTPFrom)
+
+	// Expire overdue polls every 15 minutes.
+	go func() {
+		ticker := time.NewTicker(15 * time.Minute)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				expired, err := q.ExpirePolls(ctx)
+				if err != nil {
+					slog.Error("expire polls", "err", err)
+					continue
+				}
+				// Re-check staffability for enquiries that lost polls.
+				seen := map[string]bool{}
+				for _, p := range expired {
+					key := p.EnquiryID.String()
+					if seen[key] {
+						continue
+					}
+					seen[key] = true
+					// A poll expiry can only reduce availability, never increase it,
+					// so we only need to check if a staffable enquiry should drop back.
+					// For now we just log; manual admin review handles edge cases.
+					slog.Info("poll expired", "enquiry_id", p.EnquiryID, "instructor_id", p.InstructorID)
+				}
+			}
+		}
+	}()
+
+	// Send reminders for polls expiring within 24 hours, checked every hour.
+	go func() {
+		ticker := time.NewTicker(1 * time.Hour)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				polls, err := q.GetPollsExpiringWithin(ctx, pgtype.Interval{Microseconds: int64(24 * time.Hour / time.Microsecond), Valid: true})
+				if err != nil {
+					slog.Error("get expiring polls", "err", err)
+					continue
+				}
+				for _, p := range polls {
+					pollURL := fmt.Sprintf("%s/poll/%s", cfg.BaseURL, p.Token)
+					msg := notify.Message{
+						Subject: "Reminder: please respond to the availability request",
+						Body: fmt.Sprintf(
+							"Hi %s,\n\nThis is a reminder that we're still waiting for your availability response. The link expires soon.\n\nRespond here:\n%s",
+							p.InstructorName, pollURL,
+						),
+					}
+					if err := email.Send(ctx, p.InstructorEmail, p.InstructorName, msg); err != nil {
+						slog.Error("reminder send", "instructor_id", p.InstructorID, "err", err)
+					}
+				}
+			}
+		}
+	}()
 }

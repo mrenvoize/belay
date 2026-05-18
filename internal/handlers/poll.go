@@ -1,7 +1,9 @@
 package handlers
 
 import (
+	"context"
 	"encoding/json"
+	"log/slog"
 	"net/http"
 	"time"
 
@@ -58,6 +60,52 @@ func (h *Handler) GetPoll(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// tryTransitionToStaffable checks whether all activity slots have at least one
+// "available" response from a qualified (basic or supervising) instructor, and if
+// so moves the enquiry from "canvassing" to "staffable".
+func (h *Handler) tryTransitionToStaffable(ctx context.Context, enquiryID uuid.UUID) {
+	enquiry, err := h.q.GetEnquiry(ctx, enquiryID)
+	if err != nil || enquiry.Status != "canvassing" {
+		return
+	}
+	slots, err := h.q.GetEnquiryActivities(ctx, enquiryID)
+	if err != nil || len(slots) == 0 {
+		return
+	}
+	responses, err := h.q.GetResponsesForEnquiry(ctx, enquiryID)
+	if err != nil {
+		return
+	}
+	availableIDs := map[uuid.UUID]bool{}
+	for _, r := range responses {
+		if r.Response == "available" {
+			availableIDs[r.InstructorID] = true
+		}
+	}
+	for _, slot := range slots {
+		covered := false
+		for instrID := range availableIDs {
+			qual, err := h.q.GetInstructorQualificationForActivity(ctx, db.GetInstructorQualificationForActivityParams{
+				InstructorID: instrID,
+				ActivityID:   slot.ActivityID,
+			})
+			if err == nil && (qual.Level == "basic" || qual.Level == "supervising") {
+				covered = true
+				break
+			}
+		}
+		if !covered {
+			return
+		}
+	}
+	if _, err := h.q.UpdateEnquiryStatus(ctx, db.UpdateEnquiryStatusParams{
+		ID:     enquiryID,
+		Status: "staffable",
+	}); err != nil {
+		slog.Error("failed to transition enquiry to staffable", "enquiry_id", enquiryID, "err", err)
+	}
+}
+
 func (h *Handler) SubmitPoll(w http.ResponseWriter, r *http.Request) {
 	token, err := uuid.Parse(chi.URLParam(r, "token"))
 	if err != nil {
@@ -104,5 +152,6 @@ func (h *Handler) SubmitPoll(w http.ResponseWriter, r *http.Request) {
 		ID:     poll.ID,
 		Status: "responded",
 	})
+	go h.tryTransitionToStaffable(context.Background(), poll.EnquiryID)
 	writeJSON(w, http.StatusOK, map[string]string{"message": "response recorded"})
 }

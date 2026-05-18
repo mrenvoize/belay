@@ -320,10 +320,15 @@ func (h *Handler) ConfirmEnquiry(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	session := SessionFromContext(r.Context())
-	_, _ = h.q.CreateBooking(r.Context(), db.CreateBookingParams{
+	booking, err := h.q.CreateBooking(r.Context(), db.CreateBookingParams{
 		EnquiryID:   id,
 		ConfirmedBy: session.Email,
 	})
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to create booking")
+		return
+	}
+	h.autoAssign(r.Context(), booking.ID, id)
 	updated, err := h.q.UpdateEnquiryStatus(r.Context(), db.UpdateEnquiryStatusParams{
 		ID:     id,
 		Status: "confirmed",
@@ -333,6 +338,44 @@ func (h *Handler) ConfirmEnquiry(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, updated)
+}
+
+// autoAssign assigns one qualified "available" instructor as lead per activity slot.
+func (h *Handler) autoAssign(ctx context.Context, bookingID, enquiryID uuid.UUID) {
+	slots, err := h.q.GetEnquiryActivities(ctx, enquiryID)
+	if err != nil {
+		return
+	}
+	responses, err := h.q.GetResponsesForEnquiry(ctx, enquiryID)
+	if err != nil {
+		return
+	}
+	var availableIDs []uuid.UUID
+	for _, r := range responses {
+		if r.Response == "available" {
+			availableIDs = append(availableIDs, r.InstructorID)
+		}
+	}
+	for _, slot := range slots {
+		for _, instrID := range availableIDs {
+			qual, err := h.q.GetInstructorQualificationForActivity(ctx, db.GetInstructorQualificationForActivityParams{
+				InstructorID: instrID,
+				ActivityID:   slot.ActivityID,
+			})
+			if err != nil || (qual.Level != "basic" && qual.Level != "supervising") {
+				continue
+			}
+			if _, err := h.q.AddAssignment(ctx, db.AddAssignmentParams{
+				BookingID:         bookingID,
+				EnquiryActivityID: slot.ID,
+				InstructorID:      instrID,
+				Role:              "lead",
+			}); err != nil {
+				slog.ErrorContext(ctx, "failed to add assignment", "err", err)
+			}
+			break // one lead per slot
+		}
+	}
 }
 
 func (h *Handler) DeclineEnquiry(w http.ResponseWriter, r *http.Request) {

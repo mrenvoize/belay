@@ -34,17 +34,20 @@ func main() {
 		os.Exit(1)
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
-	pool, err := pgxpool.New(ctx, cfg.DatabaseURL)
+	startupCtx, startupCancel := context.WithTimeout(ctx, 30*time.Second)
+	defer startupCancel()
+
+	pool, err := pgxpool.New(startupCtx, cfg.DatabaseURL)
 	if err != nil {
 		slog.Error("failed to connect to database", "err", err)
 		os.Exit(1)
 	}
 	defer pool.Close()
 
-	if err := pool.Ping(ctx); err != nil {
+	if err := pool.Ping(startupCtx); err != nil {
 		slog.Error("database ping failed", "err", err)
 		os.Exit(1)
 	}
@@ -60,6 +63,8 @@ func main() {
 	r.Use(middleware.RequestID)
 
 	r.Mount("/api", handlers.NewRouter(pool, cfg))
+
+	handlers.StartBackgroundJobs(ctx, pool, cfg)
 
 	// Static frontend — proxied to Vite dev server when VITE_DEV_URL is set,
 	// otherwise served from the embedded web/dist built into the binary.

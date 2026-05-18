@@ -7,6 +7,8 @@ const saving = ref(false)
 const saved = ref(false)
 const error = ref('')
 
+const icalUrl = ref('')
+
 const form = reactive({
   notification_channel: 'email',
   telegram_chat_id: '',
@@ -21,6 +23,7 @@ onMounted(async () => {
       telegram_chat_id: data.telegram_chat_id ?? '',
       phone: data.phone ?? '',
     })
+    icalUrl.value = data.ical_url ?? ''
   } finally {
     loading.value = false
   }
@@ -102,14 +105,25 @@ async function submit() {
     </form>
 
     <!-- iCal feed -->
-    <div class="mt-10 pt-8 border-t border-gray-200">
+    <div v-if="icalUrl" class="mt-10 pt-8 border-t border-gray-200">
       <h2 class="text-sm font-semibold text-gray-900 mb-2">Calendar feed</h2>
       <p class="text-sm text-gray-500 mb-3">
-        Subscribe to your confirmed and tentative bookings in any calendar app.
+        Subscribe to your confirmed bookings in any calendar app (Google Calendar, Apple Calendar, Outlook, etc.).
       </p>
-      <p class="text-xs text-gray-400">
-        Your calendar URL is available from the admin — it contains a unique token for your account.
-      </p>
+      <div class="flex items-center gap-2">
+        <input
+          :value="icalUrl"
+          readonly
+          class="flex-1 px-3 py-2 border border-gray-200 rounded-md text-xs text-gray-600 bg-gray-50 font-mono"
+        />
+        <button
+          type="button"
+          class="shrink-0 text-xs text-gray-600 border border-gray-300 px-3 py-2 rounded-md hover:bg-gray-50 transition-colors"
+          @click="navigator.clipboard.writeText(icalUrl)"
+        >
+          Copy
+        </button>
+      </div>
     </div>
   </div>
 </template>

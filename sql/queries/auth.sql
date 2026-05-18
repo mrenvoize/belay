@@ -36,3 +36,9 @@ WHERE ict.token = $1;
 
 -- name: GetCalendarTokenByInstructor :one
 SELECT * FROM instructor_calendar_tokens WHERE instructor_id = $1;
+
+-- name: GetOrCreateCalendarToken :one
+INSERT INTO instructor_calendar_tokens (instructor_id)
+VALUES ($1)
+ON CONFLICT (instructor_id) DO UPDATE SET instructor_id = EXCLUDED.instructor_id
+RETURNING *;

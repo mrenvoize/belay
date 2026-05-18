@@ -254,6 +254,76 @@ func (q *Queries) GetDualSupervisionsByBooking(ctx context.Context, bookingID uu
 	return items, nil
 }
 
+const getInstructorAssignmentsWithDetails = `-- name: GetInstructorAssignmentsWithDetails :many
+SELECT
+  ba.id,
+  ba.booking_id,
+  ba.role,
+  ea.id AS slot_id,
+  ea.start_time,
+  ea.end_time,
+  ea.participant_count,
+  a.name AS activity_name,
+  COALESCE(s.name, '') AS site_name,
+  e.group_name,
+  e.requested_date
+FROM booking_assignments ba
+JOIN enquiry_activities ea ON ea.id = ba.enquiry_activity_id
+JOIN activities a ON a.id = ea.activity_id
+LEFT JOIN sites s ON s.id = ea.site_id
+JOIN bookings b ON b.id = ba.booking_id
+JOIN enquiries e ON e.id = b.enquiry_id
+WHERE ba.instructor_id = $1
+  AND ea.start_time IS NOT NULL
+ORDER BY ea.start_time
+`
+
+type GetInstructorAssignmentsWithDetailsRow struct {
+	ID               uuid.UUID          `json:"id"`
+	BookingID        uuid.UUID          `json:"booking_id"`
+	Role             string             `json:"role"`
+	SlotID           uuid.UUID          `json:"slot_id"`
+	StartTime        pgtype.Timestamptz `json:"start_time"`
+	EndTime          pgtype.Timestamptz `json:"end_time"`
+	ParticipantCount int32              `json:"participant_count"`
+	ActivityName     string             `json:"activity_name"`
+	SiteName         string             `json:"site_name"`
+	GroupName        string             `json:"group_name"`
+	RequestedDate    pgtype.Date        `json:"requested_date"`
+}
+
+func (q *Queries) GetInstructorAssignmentsWithDetails(ctx context.Context, instructorID uuid.UUID) ([]GetInstructorAssignmentsWithDetailsRow, error) {
+	rows, err := q.db.Query(ctx, getInstructorAssignmentsWithDetails, instructorID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []GetInstructorAssignmentsWithDetailsRow
+	for rows.Next() {
+		var i GetInstructorAssignmentsWithDetailsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.BookingID,
+			&i.Role,
+			&i.SlotID,
+			&i.StartTime,
+			&i.EndTime,
+			&i.ParticipantCount,
+			&i.ActivityName,
+			&i.SiteName,
+			&i.GroupName,
+			&i.RequestedDate,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const getInstructorConfirmedBookings = `-- name: GetInstructorConfirmedBookings :many
 SELECT b.id, b.enquiry_id, b.confirmed_at, b.confirmed_by, b.internal_notes, e.requested_date, e.group_name, e.participant_count
 FROM bookings b

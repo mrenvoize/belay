@@ -48,3 +48,26 @@ JOIN enquiries e ON e.id = b.enquiry_id
 JOIN booking_assignments ba ON ba.booking_id = b.id
 WHERE ba.instructor_id = $1
 ORDER BY e.requested_date;
+
+-- name: GetInstructorAssignmentsWithDetails :many
+SELECT
+  ba.id,
+  ba.booking_id,
+  ba.role,
+  ea.id AS slot_id,
+  ea.start_time,
+  ea.end_time,
+  ea.participant_count,
+  a.name AS activity_name,
+  COALESCE(s.name, '') AS site_name,
+  e.group_name,
+  e.requested_date
+FROM booking_assignments ba
+JOIN enquiry_activities ea ON ea.id = ba.enquiry_activity_id
+JOIN activities a ON a.id = ea.activity_id
+LEFT JOIN sites s ON s.id = ea.site_id
+JOIN bookings b ON b.id = ba.booking_id
+JOIN enquiries e ON e.id = b.enquiry_id
+WHERE ba.instructor_id = $1
+  AND ea.start_time IS NOT NULL
+ORDER BY ea.start_time;

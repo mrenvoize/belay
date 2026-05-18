@@ -276,6 +276,8 @@ func (h *Handler) CreateInstructor(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "failed to create instructor")
 		return
 	}
+	// Provision a calendar token so the instructor can subscribe immediately.
+	_, _ = h.q.GetOrCreateCalendarToken(r.Context(), instructor.ID)
 	writeJSON(w, http.StatusCreated, instructor)
 }
 

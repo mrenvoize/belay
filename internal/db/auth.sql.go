@@ -168,6 +168,25 @@ func (q *Queries) GetMagicLinkByToken(ctx context.Context, token uuid.UUID) (Mag
 	return i, err
 }
 
+const getOrCreateCalendarToken = `-- name: GetOrCreateCalendarToken :one
+INSERT INTO instructor_calendar_tokens (instructor_id)
+VALUES ($1)
+ON CONFLICT (instructor_id) DO UPDATE SET instructor_id = EXCLUDED.instructor_id
+RETURNING id, instructor_id, token, created_at
+`
+
+func (q *Queries) GetOrCreateCalendarToken(ctx context.Context, instructorID uuid.UUID) (InstructorCalendarToken, error) {
+	row := q.db.QueryRow(ctx, getOrCreateCalendarToken, instructorID)
+	var i InstructorCalendarToken
+	err := row.Scan(
+		&i.ID,
+		&i.InstructorID,
+		&i.Token,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
 const getSessionByToken = `-- name: GetSessionByToken :one
 SELECT id, email, token, role, subject_id, expires_at, created_at FROM sessions WHERE token = $1 AND expires_at > NOW()
 `
