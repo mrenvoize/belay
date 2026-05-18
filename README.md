@@ -45,11 +45,27 @@ The name comes from the climbing term for managing a safety rope — fitting the
 
 | Tool | Version | Install |
 |---|---|---|
-| Go | 1.24+ | https://go.dev/dl |
+| Go | 1.24+ | https://go.dev/dl or `sudo dnf install golang` on Fedora |
 | Node.js | 22+ | https://nodejs.org or via [fnm](https://github.com/Schniz/fnm) |
 | Docker | any recent | https://docs.docker.com/get-docker |
 | Docker Compose | v2 | included with Docker Desktop |
-| sqlc | latest | `go install github.com/sqlc-dev/sqlc/cmd/sqlc@latest` |
+| sqlc | latest | see below |
+
+**Installing sqlc**
+
+sqlc is installed via `go install`, which places the binary in `$GOPATH/bin` (default `~/go/bin`).
+That directory must be on your `PATH`:
+
+```bash
+# Install sqlc
+go install github.com/sqlc-dev/sqlc/cmd/sqlc@latest
+
+# Add ~/go/bin to PATH — add this line to your ~/.bashrc or ~/.zshrc
+export PATH="$HOME/go/bin:$PATH"
+
+# Reload your shell, then verify
+sqlc version
+```
 
 **Production**
 
@@ -74,7 +90,7 @@ belay/
 ├── sql/
 │   ├── migrations/             # golang-migrate SQL files (embedded in binary)
 │   └── queries/                # sqlc query definitions
-├── web/                        # Vue 3 + Vite frontend (not yet scaffolded)
+├── web/                        # Vue 3 + Vite frontend
 ├── docker-compose.yml
 ├── Dockerfile
 ├── sqlc.yaml
@@ -112,8 +128,6 @@ go mod download
 ```bash
 cd web && npm install && cd ..
 ```
-
-> The `web/` directory is not yet scaffolded. Once it is, this step applies.
 
 ### 4. Generate database code
 
