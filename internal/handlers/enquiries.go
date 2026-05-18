@@ -246,8 +246,10 @@ type enquiryPollDetail struct {
 
 type enquiryDetailResponse struct {
 	db.Enquiry
-	Activities []db.GetEnquiryActivitiesRow `json:"activities"`
-	Polls      []enquiryPollDetail          `json:"polls"`
+	Activities  []db.GetEnquiryActivitiesRow     `json:"activities"`
+	Polls       []enquiryPollDetail               `json:"polls"`
+	Booking     *db.Booking                      `json:"booking,omitempty"`
+	Assignments []db.GetAssignmentsByBookingRow   `json:"assignments,omitempty"`
 }
 
 func (h *Handler) GetEnquiryDetail(w http.ResponseWriter, r *http.Request) {
@@ -274,11 +276,18 @@ func (h *Handler) GetEnquiryDetail(w http.ResponseWriter, r *http.Request) {
 		}
 		polls[i] = detail
 	}
-	writeJSON(w, http.StatusOK, enquiryDetailResponse{
+	resp := enquiryDetailResponse{
 		Enquiry:    enquiry,
 		Activities: activities,
 		Polls:      polls,
-	})
+	}
+	if booking, err := h.q.GetBookingByEnquiry(r.Context(), id); err == nil {
+		resp.Booking = &booking
+		if assignments, err := h.q.GetAssignmentsByBooking(r.Context(), booking.ID); err == nil {
+			resp.Assignments = assignments
+		}
+	}
+	writeJSON(w, http.StatusOK, resp)
 }
 
 func (h *Handler) CanvassEnquiry(w http.ResponseWriter, r *http.Request) {
@@ -306,6 +315,48 @@ func (h *Handler) CanvassEnquiry(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, updated)
+}
+
+func (h *Handler) ChasePoll(w http.ResponseWriter, r *http.Request) {
+	enquiryID, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid enquiry id")
+		return
+	}
+	pollID, err := uuid.Parse(chi.URLParam(r, "poll_id"))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid poll id")
+		return
+	}
+	poll, err := h.q.GetPollByID(r.Context(), pollID)
+	if err != nil || poll.EnquiryID != enquiryID {
+		writeError(w, http.StatusNotFound, "poll not found")
+		return
+	}
+	if poll.Status == "responded" {
+		writeError(w, http.StatusConflict, "instructor has already responded")
+		return
+	}
+	enquiry, err := h.q.GetEnquiry(r.Context(), enquiryID)
+	if err != nil {
+		writeError(w, http.StatusNotFound, "enquiry not found")
+		return
+	}
+	pollURL := fmt.Sprintf("%s/poll/%s", h.cfg.BaseURL, poll.Token)
+	msg := notify.Message{
+		Subject: fmt.Sprintf("Reminder: availability request for %s on %s", enquiry.GroupName, enquiry.RequestedDate.Time.Format("2 Jan 2006")),
+		Body: fmt.Sprintf(
+			"Hi %s,\n\nWe're still hoping you can help with the following session and haven't heard back from you yet.\n\nGroup: %s\nDate: %s\nParticipants: %d\n\nPlease respond here:\n%s\n\nThank you!",
+			poll.InstructorName, enquiry.GroupName,
+			enquiry.RequestedDate.Time.Format("Monday, 2 January 2006"),
+			enquiry.ParticipantCount, pollURL,
+		),
+	}
+	if err := h.email.Send(r.Context(), poll.InstructorEmail, poll.InstructorName, msg); err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to send chase email")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"message": "chase email sent"})
 }
 
 func (h *Handler) ConfirmEnquiry(w http.ResponseWriter, r *http.Request) {

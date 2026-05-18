@@ -3,6 +3,12 @@ INSERT INTO availability_polls (enquiry_id, instructor_id, channel, expires_at)
 VALUES ($1, $2, $3, $4)
 RETURNING *;
 
+-- name: GetPollByID :one
+SELECT ap.*, i.name AS instructor_name, i.email AS instructor_email
+FROM availability_polls ap
+JOIN instructors i ON i.id = ap.instructor_id
+WHERE ap.id = $1;
+
 -- name: GetPollByToken :one
 SELECT ap.*, i.name AS instructor_name, i.email AS instructor_email
 FROM availability_polls ap

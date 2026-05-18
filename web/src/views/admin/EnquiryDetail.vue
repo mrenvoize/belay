@@ -117,6 +117,25 @@ async function decline() {
   }
 }
 
+const chasingPoll = ref(null)
+
+async function chasePoll(pollId) {
+  chasingPoll.value = pollId
+  try {
+    await client.post(`/admin/enquiries/${route.params.id}/polls/${pollId}/chase`)
+  } finally {
+    chasingPoll.value = null
+  }
+}
+
+const slotName = computed(() => {
+  const map = {}
+  for (const slot of (enquiry.value?.activities ?? [])) {
+    map[slot.id] = slot.activity_name + (slot.start_time ? ` · ${slot.start_time.slice(0, 16).replace('T', ' ')}` : '')
+  }
+  return map
+})
+
 const responseCount = computed(() =>
   enquiry.value?.polls?.filter(p => p.status === 'responded').length ?? 0
 )
@@ -297,6 +316,7 @@ const pollStatusColour = {
                   <th class="pb-2 font-normal">Channel</th>
                   <th class="pb-2 font-normal">Status</th>
                   <th class="pb-2 font-normal">Response</th>
+                  <th class="pb-2 font-normal"></th>
                 </tr>
               </thead>
               <tbody class="divide-y divide-gray-50">
@@ -311,6 +331,37 @@ const pollStatusColour = {
                   <td class="py-2 text-gray-600 capitalize">
                     {{ poll.response?.response || '—' }}
                   </td>
+                  <td class="py-2 text-right">
+                    <button
+                      v-if="poll.status !== 'responded' && poll.status !== 'expired'"
+                      :disabled="chasingPoll === poll.id"
+                      class="text-xs text-amber-600 hover:text-amber-800 disabled:opacity-50"
+                      @click="chasePoll(poll.id)"
+                    >
+                      {{ chasingPoll === poll.id ? 'Sending…' : 'Chase' }}
+                    </button>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </section>
+
+          <!-- Booking assignments (confirmed enquiries) -->
+          <section v-if="enquiry.assignments?.length" class="bg-white border border-gray-200 rounded-lg p-5">
+            <h2 class="text-sm font-semibold text-gray-900 mb-3">Assigned instructors</h2>
+            <table class="w-full text-sm">
+              <thead>
+                <tr class="text-left text-xs text-gray-400 border-b border-gray-100">
+                  <th class="pb-2 font-normal">Instructor</th>
+                  <th class="pb-2 font-normal">Activity slot</th>
+                  <th class="pb-2 font-normal">Role</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-gray-50">
+                <tr v-for="a in enquiry.assignments" :key="a.id">
+                  <td class="py-2 text-gray-900">{{ a.instructor_name }}</td>
+                  <td class="py-2 text-gray-500 text-xs">{{ slotName[a.enquiry_activity_id] ?? '—' }}</td>
+                  <td class="py-2 text-gray-600 capitalize">{{ a.role }}</td>
                 </tr>
               </tbody>
             </table>

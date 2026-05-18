@@ -117,6 +117,46 @@ func (q *Queries) ExpirePolls(ctx context.Context) ([]AvailabilityPoll, error) {
 	return items, nil
 }
 
+const getPollByID = `-- name: GetPollByID :one
+SELECT ap.id, ap.enquiry_id, ap.instructor_id, ap.token, ap.channel, ap.sent_at, ap.expires_at, ap.status, ap.created_at, i.name AS instructor_name, i.email AS instructor_email
+FROM availability_polls ap
+JOIN instructors i ON i.id = ap.instructor_id
+WHERE ap.id = $1
+`
+
+type GetPollByIDRow struct {
+	ID              uuid.UUID          `json:"id"`
+	EnquiryID       uuid.UUID          `json:"enquiry_id"`
+	InstructorID    uuid.UUID          `json:"instructor_id"`
+	Token           uuid.UUID          `json:"token"`
+	Channel         string             `json:"channel"`
+	SentAt          pgtype.Timestamptz `json:"sent_at"`
+	ExpiresAt       pgtype.Timestamptz `json:"expires_at"`
+	Status          string             `json:"status"`
+	CreatedAt       pgtype.Timestamptz `json:"created_at"`
+	InstructorName  string             `json:"instructor_name"`
+	InstructorEmail string             `json:"instructor_email"`
+}
+
+func (q *Queries) GetPollByID(ctx context.Context, id uuid.UUID) (GetPollByIDRow, error) {
+	row := q.db.QueryRow(ctx, getPollByID, id)
+	var i GetPollByIDRow
+	err := row.Scan(
+		&i.ID,
+		&i.EnquiryID,
+		&i.InstructorID,
+		&i.Token,
+		&i.Channel,
+		&i.SentAt,
+		&i.ExpiresAt,
+		&i.Status,
+		&i.CreatedAt,
+		&i.InstructorName,
+		&i.InstructorEmail,
+	)
+	return i, err
+}
+
 const getPollByToken = `-- name: GetPollByToken :one
 SELECT ap.id, ap.enquiry_id, ap.instructor_id, ap.token, ap.channel, ap.sent_at, ap.expires_at, ap.status, ap.created_at, i.name AS instructor_name, i.email AS instructor_email
 FROM availability_polls ap
