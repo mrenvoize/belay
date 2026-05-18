@@ -10,7 +10,9 @@ const client = axios.create({
 client.interceptors.response.use(
   response => response,
   error => {
-    if (error.response?.status === 401) {
+    // Don't redirect on /auth/me 401 — that's the session probe on page load,
+    // and unauthenticated users should be able to reach public routes.
+    if (error.response?.status === 401 && error.config.url !== '/auth/me') {
       router.push({ name: 'login' })
     }
     return Promise.reject(error)

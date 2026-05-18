@@ -13,6 +13,7 @@ The name comes from the climbing term for managing a safety rope — fitting the
 - [Project structure](#project-structure)
 - [Development setup](#development-setup)
 - [Running in development](#running-in-development)
+- [Application URLs](#application-urls)
 - [Running in production](#running-in-production)
 - [Database migrations](#database-migrations)
 - [Generating database code](#generating-database-code)
@@ -193,6 +194,27 @@ cd web && npm run dev
 ```
 
 Navigate to `http://localhost:8080`.
+
+---
+
+## Application URLs
+
+| URL | Description | Access |
+|---|---|---|
+| `/` | Public booking enquiry form | Anyone |
+| `/login` | Magic-link login | Anyone |
+| `/poll/:token` | Instructor availability poll response (linked from email) | Anyone with token |
+| `/admin` | Admin dashboard | Admin |
+| `/admin/enquiries` | Enquiry list | Admin |
+| `/admin/enquiries/:id` | Enquiry detail | Admin |
+| `/admin/instructors` | Instructor list | Admin |
+| `/admin/instructors/new` | Add instructor | Admin |
+| `/admin/activities` | Activity types | Admin |
+| `/admin/sites` | Sites | Admin |
+| `/instructor` | Instructor profile | Logged-in instructor |
+| `/instructor/bookings` | Instructor's bookings | Logged-in instructor |
+
+Admin access is granted to email addresses listed in `ADMIN_EMAILS`. Log in at `/login` to reach the admin or instructor areas.
 
 ---
 

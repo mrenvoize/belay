@@ -22,6 +22,7 @@ import (
 
 	belay "github.com/martinrenvoize/belay"
 	"github.com/martinrenvoize/belay/internal/config"
+	"github.com/martinrenvoize/belay/internal/handlers"
 )
 
 func main() {
@@ -58,6 +59,8 @@ func main() {
 	r.Use(middleware.Recoverer)
 	r.Use(middleware.RequestID)
 
+	r.Mount("/api", handlers.NewRouter(pool, cfg))
+
 	// Static frontend — proxied to Vite dev server when VITE_DEV_URL is set,
 	// otherwise served from the embedded web/dist built into the binary.
 	if devURL := os.Getenv("VITE_DEV_URL"); devURL != "" {
@@ -69,9 +72,6 @@ func main() {
 		proxy := httputil.NewSingleHostReverseProxy(target)
 		r.Handle("/*", proxy)
 	}
-
-	// Handlers will be mounted here
-	// r.Mount("/api", handlers.NewRouter(pool, cfg))
 
 	srv := &http.Server{
 		Addr:         fmt.Sprintf(":%s", cfg.Port),

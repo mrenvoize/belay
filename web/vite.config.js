@@ -15,6 +15,7 @@ export default defineConfig({
   },
   server: {
     port: 5173,
+    allowedHosts: ['.kohadev.home'],
     proxy: {
       '/api': 'http://localhost:8080',
       '/ical': 'http://localhost:8080',
