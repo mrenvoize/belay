@@ -57,6 +57,9 @@ WHERE iq.activity_id = ANY($1::uuid[])
   AND i.active = true
   AND i.organisation_id = $2;
 
+-- name: DeleteQualification :exec
+DELETE FROM instructor_qualifications WHERE instructor_id = $1 AND activity_id = $2;
+
 -- name: GetInstructorQualificationForActivity :one
 SELECT * FROM instructor_qualifications
 WHERE instructor_id = $1 AND activity_id = $2;

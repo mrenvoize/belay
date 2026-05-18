@@ -74,6 +74,20 @@ func (q *Queries) DeactivateInstructor(ctx context.Context, id uuid.UUID) (Instr
 	return i, err
 }
 
+const deleteQualification = `-- name: DeleteQualification :exec
+DELETE FROM instructor_qualifications WHERE instructor_id = $1 AND activity_id = $2
+`
+
+type DeleteQualificationParams struct {
+	InstructorID uuid.UUID `json:"instructor_id"`
+	ActivityID   uuid.UUID `json:"activity_id"`
+}
+
+func (q *Queries) DeleteQualification(ctx context.Context, arg DeleteQualificationParams) error {
+	_, err := q.db.Exec(ctx, deleteQualification, arg.InstructorID, arg.ActivityID)
+	return err
+}
+
 const getInstructor = `-- name: GetInstructor :one
 SELECT id, organisation_id, name, email, phone, telegram_chat_id, notification_channel, active, created_at FROM instructors WHERE id = $1
 `

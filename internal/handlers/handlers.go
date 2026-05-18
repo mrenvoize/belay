@@ -60,6 +60,8 @@ func NewRouter(pool *pgxpool.Pool, cfg *config.Config) http.Handler {
 		r.Get("/admin/instructors/{id}", h.GetInstructorDetail)
 		r.Put("/admin/instructors/{id}", h.UpdateInstructor)
 		r.Delete("/admin/instructors/{id}", h.DeactivateInstructor)
+		r.Put("/admin/instructors/{id}/qualifications/{activity_id}", h.UpsertQualification)
+		r.Delete("/admin/instructors/{id}/qualifications/{activity_id}", h.DeleteQualification)
 
 		r.Get("/admin/enquiries", h.ListEnquiries)
 		r.Get("/admin/enquiries/{id}", h.GetEnquiryDetail)

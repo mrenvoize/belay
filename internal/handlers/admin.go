@@ -4,12 +4,22 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/martinrenvoize/belay/internal/db"
 )
+
+func parseDateParam(s string) (pgtype.Date, error) {
+	t, err := time.Parse("2006-01-02", s)
+	if err != nil {
+		return pgtype.Date{}, err
+	}
+	return pgtype.Date{Time: t, Valid: true}, nil
+}
 
 // resolveOrgID fetches the single organisation record, writing a 503 if none exists yet.
 func (h *Handler) resolveOrgID(w http.ResponseWriter, r *http.Request) (uuid.UUID, bool) {
@@ -316,6 +326,74 @@ func (h *Handler) UpdateInstructor(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, instructor)
+}
+
+func (h *Handler) UpsertQualification(w http.ResponseWriter, r *http.Request) {
+	instructorID, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid instructor id")
+		return
+	}
+	activityID, err := uuid.Parse(chi.URLParam(r, "activity_id"))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid activity id")
+		return
+	}
+	var body struct {
+		Level       string `json:"level"`
+		QualifiedAt string `json:"qualified_at"`
+		ExpiresAt   string `json:"expires_at"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.Level == "" || body.QualifiedAt == "" {
+		writeError(w, http.StatusBadRequest, "level and qualified_at are required")
+		return
+	}
+	qualifiedAt, err := parseDateParam(body.QualifiedAt)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid qualified_at format (expected YYYY-MM-DD)")
+		return
+	}
+	var expiresAt pgtype.Date
+	if body.ExpiresAt != "" {
+		expiresAt, err = parseDateParam(body.ExpiresAt)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "invalid expires_at format (expected YYYY-MM-DD)")
+			return
+		}
+	}
+	qual, err := h.q.UpsertQualification(r.Context(), db.UpsertQualificationParams{
+		InstructorID: instructorID,
+		ActivityID:   activityID,
+		Level:        body.Level,
+		QualifiedAt:  qualifiedAt,
+		ExpiresAt:    expiresAt,
+	})
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to save qualification")
+		return
+	}
+	writeJSON(w, http.StatusOK, qual)
+}
+
+func (h *Handler) DeleteQualification(w http.ResponseWriter, r *http.Request) {
+	instructorID, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid instructor id")
+		return
+	}
+	activityID, err := uuid.Parse(chi.URLParam(r, "activity_id"))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid activity id")
+		return
+	}
+	if err := h.q.DeleteQualification(r.Context(), db.DeleteQualificationParams{
+		InstructorID: instructorID,
+		ActivityID:   activityID,
+	}); err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to delete qualification")
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func (h *Handler) DeactivateInstructor(w http.ResponseWriter, r *http.Request) {
