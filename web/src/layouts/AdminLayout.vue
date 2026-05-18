@@ -11,7 +11,7 @@ async function logout() {
 }
 
 const nav = [
-  { name: 'Dashboard',   to: { name: 'admin-dashboard' } },
+  { name: 'Dashboard',   to: { name: 'admin-dashboard' }, exact: true },
   { name: 'Enquiries',   to: { name: 'admin-enquiries' } },
   { name: 'Instructors', to: { name: 'admin-instructors' } },
   { name: 'Activities',  to: { name: 'admin-activities' } },
@@ -34,7 +34,8 @@ const nav = [
           :key="item.name"
           :to="item.to"
           class="flex items-center px-3 py-2 text-sm rounded-md text-gray-300 hover:bg-gray-800 hover:text-white transition-colors"
-          active-class="bg-gray-800 text-white"
+          :active-class="item.exact ? '' : 'bg-gray-800 text-white'"
+          exact-active-class="bg-gray-800 text-white"
         >
           {{ item.name }}
         </RouterLink>

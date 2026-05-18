@@ -197,7 +197,7 @@ func (q *Queries) GetEnquiryActivity(ctx context.Context, id uuid.UUID) (Enquiry
 const listEnquiries = `-- name: ListEnquiries :many
 SELECT id, organisation_id, contact_name, contact_email, contact_phone, group_name, participant_count, requested_date, notes, status, created_at, updated_at FROM enquiries
 WHERE organisation_id = $1
-  AND ($2::text IS NULL OR status = $2)
+  AND ($2::text = '' OR status = $2::text)
 ORDER BY created_at DESC
 `
 

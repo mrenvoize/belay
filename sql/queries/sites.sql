@@ -11,3 +11,6 @@ SELECT * FROM sites WHERE organisation_id = $1 ORDER BY name;
 
 -- name: UpdateSite :one
 UPDATE sites SET name = $2, address = $3 WHERE id = $1 RETURNING *;
+
+-- name: DeleteSite :exec
+DELETE FROM sites WHERE id = $1;

@@ -36,6 +36,15 @@ func (q *Queries) CreateSite(ctx context.Context, arg CreateSiteParams) (Site, e
 	return i, err
 }
 
+const deleteSite = `-- name: DeleteSite :exec
+DELETE FROM sites WHERE id = $1
+`
+
+func (q *Queries) DeleteSite(ctx context.Context, id uuid.UUID) error {
+	_, err := q.db.Exec(ctx, deleteSite, id)
+	return err
+}
+
 const getSite = `-- name: GetSite :one
 SELECT id, organisation_id, name, address, created_at FROM sites WHERE id = $1
 `

@@ -66,6 +66,19 @@ func (h *Handler) CreateSite(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, site)
 }
 
+func (h *Handler) DeleteSite(w http.ResponseWriter, r *http.Request) {
+	id, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid id")
+		return
+	}
+	if err := h.q.DeleteSite(r.Context(), id); err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to delete site")
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
 func (h *Handler) UpdateSite(w http.ResponseWriter, r *http.Request) {
 	id, err := uuid.Parse(chi.URLParam(r, "id"))
 	if err != nil {

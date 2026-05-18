@@ -12,7 +12,7 @@ SELECT * FROM enquiries WHERE id = $1;
 -- name: ListEnquiries :many
 SELECT * FROM enquiries
 WHERE organisation_id = $1
-  AND ($2::text IS NULL OR status = $2)
+  AND ($2::text = '' OR status = $2::text)
 ORDER BY created_at DESC;
 
 -- name: UpdateEnquiryStatus :one

@@ -28,10 +28,13 @@ func NewRouter(pool *pgxpool.Pool, cfg *config.Config) http.Handler {
 
 	r := chi.NewRouter()
 
-	// Public auth routes
+	// Public routes
 	r.Post("/auth/magic-link", h.RequestMagicLink)
 	r.Get("/auth/verify/{token}", h.VerifyToken)
 	r.Post("/auth/logout", h.Logout)
+	r.Post("/enquiries", h.CreateEnquiry)
+	r.Get("/poll/{token}", h.GetPoll)
+	r.Post("/poll/{token}", h.SubmitPoll)
 
 	// Requires valid session
 	r.Group(func(r chi.Router) {
@@ -46,6 +49,7 @@ func NewRouter(pool *pgxpool.Pool, cfg *config.Config) http.Handler {
 		r.Get("/admin/sites", h.ListSites)
 		r.Post("/admin/sites", h.CreateSite)
 		r.Put("/admin/sites/{id}", h.UpdateSite)
+		r.Delete("/admin/sites/{id}", h.DeleteSite)
 
 		r.Get("/admin/activities", h.ListActivities)
 		r.Post("/admin/activities", h.CreateActivity)
@@ -56,11 +60,20 @@ func NewRouter(pool *pgxpool.Pool, cfg *config.Config) http.Handler {
 		r.Get("/admin/instructors/{id}", h.GetInstructorDetail)
 		r.Put("/admin/instructors/{id}", h.UpdateInstructor)
 		r.Delete("/admin/instructors/{id}", h.DeactivateInstructor)
+
+		r.Get("/admin/enquiries", h.ListEnquiries)
+		r.Get("/admin/enquiries/{id}", h.GetEnquiryDetail)
+		r.Post("/admin/enquiries/{id}/canvass", h.CanvassEnquiry)
+		r.Post("/admin/enquiries/{id}/confirm", h.ConfirmEnquiry)
+		r.Post("/admin/enquiries/{id}/decline", h.DeclineEnquiry)
 	})
 
-	// Instructor-only routes (placeholder for future handlers)
+	// Instructor-only routes
 	r.Group(func(r chi.Router) {
 		r.Use(h.RequireSession, h.RequireInstructor)
+		r.Get("/instructor/me", h.InstructorMe)
+		r.Put("/instructor/me", h.UpdateInstructorMe)
+		r.Get("/instructor/bookings", h.InstructorBookings)
 	})
 
 	return r

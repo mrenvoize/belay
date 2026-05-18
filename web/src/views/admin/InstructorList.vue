@@ -11,7 +11,7 @@ async function load() {
   loading.value = true
   try {
     const { data } = await client.get('/admin/instructors', {
-      params: showInactive.value ? {} : { active: true },
+      params: { active: !showInactive.value },
     })
     instructors.value = data
   } finally {

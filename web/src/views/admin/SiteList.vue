@@ -39,6 +39,12 @@ async function saveNew() {
     saving.value = false
   }
 }
+
+async function deleteSite(id) {
+  if (!window.confirm('Delete this site? This cannot be undone.')) return
+  await client.delete(`/admin/sites/${id}`)
+  sites.value = sites.value.filter(s => s.id !== id)
+}
 </script>
 
 <template>
@@ -105,7 +111,10 @@ async function saveNew() {
               <h2 class="text-sm font-semibold text-gray-900">{{ site.name }}</h2>
               <p v-if="site.address" class="text-sm text-gray-500 mt-0.5 whitespace-pre-line">{{ site.address }}</p>
             </div>
-            <button @click="editing = { ...site }" class="text-xs text-gray-400 hover:text-gray-900">Edit</button>
+            <div class="flex gap-3">
+              <button @click="editing = { ...site }" class="text-xs text-gray-400 hover:text-gray-900">Edit</button>
+              <button @click="deleteSite(site.id)" class="text-xs text-red-400 hover:text-red-700">Delete</button>
+            </div>
           </div>
         </template>
       </div>
