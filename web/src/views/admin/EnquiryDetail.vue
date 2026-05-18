@@ -86,7 +86,11 @@ const pollStatusColour = {
         <div>
           <h1 class="text-2xl font-semibold text-gray-900">{{ enquiry.group_name }}</h1>
           <p class="text-sm text-gray-500 mt-1">
-            {{ enquiry.requested_date }} · {{ enquiry.participant_count }} participants
+            <span v-if="enquiry.activity_name" class="font-medium text-gray-700">{{ enquiry.activity_name }} · </span>
+            {{ enquiry.requested_date }}
+            <span v-if="enquiry.preferred_time"> at {{ enquiry.preferred_time }}</span>
+            <span v-if="enquiry.date_flexible" class="ml-1 text-xs text-amber-600">(flexible)</span>
+            · {{ enquiry.participant_count }} participants
           </p>
         </div>
         <span :class="['text-sm font-medium px-3 py-1 rounded-full', statusColour[enquiry.status]]">

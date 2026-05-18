@@ -144,8 +144,9 @@ type enquiryPollDetail struct {
 
 type enquiryDetailResponse struct {
 	db.Enquiry
-	Activities []db.GetEnquiryActivitiesRow `json:"activities"`
-	Polls      []enquiryPollDetail          `json:"polls"`
+	ActivityName *string                     `json:"activity_name"`
+	Activities   []db.GetEnquiryActivitiesRow `json:"activities"`
+	Polls        []enquiryPollDetail          `json:"polls"`
 }
 
 func (h *Handler) GetEnquiryDetail(w http.ResponseWriter, r *http.Request) {
@@ -158,6 +159,12 @@ func (h *Handler) GetEnquiryDetail(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		writeError(w, http.StatusNotFound, "enquiry not found")
 		return
+	}
+	var activityName *string
+	if enquiry.ActivityID.Valid {
+		if act, err := h.q.GetActivity(r.Context(), enquiry.ActivityID.UUID); err == nil {
+			activityName = &act.Name
+		}
 	}
 	activities, _ := h.q.GetEnquiryActivities(r.Context(), id)
 	if activities == nil {
@@ -173,9 +180,10 @@ func (h *Handler) GetEnquiryDetail(w http.ResponseWriter, r *http.Request) {
 		polls[i] = detail
 	}
 	writeJSON(w, http.StatusOK, enquiryDetailResponse{
-		Enquiry:    enquiry,
-		Activities: activities,
-		Polls:      polls,
+		Enquiry:      enquiry,
+		ActivityName: activityName,
+		Activities:   activities,
+		Polls:        polls,
 	})
 }
 
@@ -194,14 +202,45 @@ func (h *Handler) CanvassEnquiry(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusConflict, "enquiry is not in 'new' status")
 		return
 	}
-	instructors, err := h.q.ListInstructors(r.Context(), db.ListInstructorsParams{
-		OrganisationID: enquiry.OrganisationID,
-		Column2:        true,
-	})
+
+	// Resolve the activity name and build the qualified instructor list.
+	activityName := ""
+	var instructors []db.Instructor
+	if enquiry.ActivityID.Valid {
+		if act, err := h.q.GetActivity(r.Context(), enquiry.ActivityID.UUID); err == nil {
+			activityName = act.Name
+		}
+		instructors, err = h.q.GetQualifiedInstructorsForActivities(r.Context(), db.GetQualifiedInstructorsForActivitiesParams{
+			Column1:        []uuid.UUID{enquiry.ActivityID.UUID},
+			OrganisationID: enquiry.OrganisationID,
+		})
+	} else {
+		// No activity specified — poll all active instructors.
+		instructors, err = h.q.ListInstructors(r.Context(), db.ListInstructorsParams{
+			OrganisationID: enquiry.OrganisationID,
+			Column2:        true,
+		})
+	}
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to list instructors")
 		return
 	}
+
+	// Build human-readable date/time string for the poll email.
+	dateStr := enquiry.RequestedDate.Time.Format("Monday, 2 January 2006")
+	scheduleStr := dateStr
+	if enquiry.PreferredTime != nil && *enquiry.PreferredTime != "" {
+		scheduleStr += " at " + *enquiry.PreferredTime
+	}
+	if enquiry.DateFlexible {
+		scheduleStr += " (date/time flexible)"
+	}
+
+	activityLine := ""
+	if activityName != "" {
+		activityLine = fmt.Sprintf("Activity: %s\n", activityName)
+	}
+
 	expiresAt := pgtype.Timestamptz{Time: time.Now().Add(48 * time.Hour), Valid: true}
 	for _, instr := range instructors {
 		poll, err := h.q.CreatePoll(r.Context(), db.CreatePollParams{
@@ -218,10 +257,11 @@ func (h *Handler) CanvassEnquiry(w http.ResponseWriter, r *http.Request) {
 		msg := notify.Message{
 			Subject: fmt.Sprintf("Availability request: %s on %s", enquiry.GroupName, enquiry.RequestedDate.Time.Format("2 Jan 2006")),
 			Body: fmt.Sprintf(
-				"Hi %s,\n\nWe'd love to know if you're available for the following session:\n\nGroup: %s\nDate: %s\nParticipants: %d\n\nPlease respond here:\n%s\n\nThis link expires in 48 hours.",
+				"Hi %s,\n\nWe'd love to know if you're available for the following session:\n\nGroup: %s\n%sDate: %s\nParticipants: %d\n\nPlease respond here:\n%s\n\nThis link expires in 48 hours.",
 				instr.Name,
 				enquiry.GroupName,
-				enquiry.RequestedDate.Time.Format("Monday, 2 January 2006"),
+				activityLine,
+				scheduleStr,
 				enquiry.ParticipantCount,
 				pollURL,
 			),
