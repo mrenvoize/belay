@@ -10,10 +10,15 @@ import (
 	"github.com/martinrenvoize/belay/internal/db"
 )
 
+type activityWithQualification struct {
+	db.GetEnquiryActivitiesRow
+	QualificationLevel *string `json:"qualification_level"`
+}
+
 type pollDetailResponse struct {
 	db.GetPollByTokenRow
 	Enquiry          *db.Enquiry                  `json:"enquiry"`
-	Activities       []db.GetEnquiryActivitiesRow `json:"activities"`
+	Activities       []activityWithQualification  `json:"activities"`
 	AskDualSupervise bool                         `json:"ask_dual_supervise"`
 }
 
@@ -33,9 +38,17 @@ func (h *Handler) GetPoll(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	enquiry, _ := h.q.GetEnquiry(r.Context(), poll.EnquiryID)
-	activities, _ := h.q.GetEnquiryActivities(r.Context(), poll.EnquiryID)
-	if activities == nil {
-		activities = []db.GetEnquiryActivitiesRow{}
+	rows, _ := h.q.GetEnquiryActivities(r.Context(), poll.EnquiryID)
+	activities := make([]activityWithQualification, 0, len(rows))
+	for _, row := range rows {
+		awq := activityWithQualification{GetEnquiryActivitiesRow: row}
+		if qual, err := h.q.GetInstructorQualificationForActivity(r.Context(), db.GetInstructorQualificationForActivityParams{
+			InstructorID: poll.InstructorID,
+			ActivityID:   row.ActivityID,
+		}); err == nil {
+			awq.QualificationLevel = &qual.Level
+		}
+		activities = append(activities, awq)
 	}
 	writeJSON(w, http.StatusOK, pollDetailResponse{
 		GetPollByTokenRow: poll,

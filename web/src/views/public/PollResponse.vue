@@ -87,8 +87,10 @@ async function submit() {
                 :key="act.id"
                 class="text-sm text-gray-900"
               >
-                {{ act.name }} at {{ act.site_name }}
-                <span class="text-gray-500">· {{ act.start_time }} – {{ act.end_time }}</span>
+                <span class="font-medium">{{ act.activity_name }}</span>
+                <span v-if="act.qualification_level" class="ml-2 text-xs font-medium px-1.5 py-0.5 rounded bg-blue-100 text-blue-700 capitalize">{{ act.qualification_level }}</span>
+                <span v-if="act.site_name" class="text-gray-500"> · {{ act.site_name }}</span>
+                <span v-if="act.start_time" class="text-gray-500"> · {{ act.start_time }} – {{ act.end_time }}</span>
               </li>
             </ul>
           </div>
