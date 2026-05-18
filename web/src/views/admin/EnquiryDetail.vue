@@ -115,6 +115,8 @@ const pollStatusColour = {
           <!-- Activities -->
           <section class="bg-white border border-gray-200 rounded-lg p-5">
             <h2 class="text-sm font-semibold text-gray-900 mb-3">Activities</h2>
+
+            <!-- Formal slots (admin-assigned with site/time) -->
             <ul v-if="enquiry.activities?.length" class="space-y-2">
               <li
                 v-for="act in enquiry.activities"
@@ -128,7 +130,19 @@ const pollStatusColour = {
                 </p>
               </li>
             </ul>
-            <p v-else class="text-sm text-gray-400">No activities specified.</p>
+
+            <!-- Requested activity from enquiry form, no formal slot yet -->
+            <div v-else-if="enquiry.activity_name" class="text-sm border border-gray-100 rounded p-3">
+              <p class="font-medium text-gray-900">{{ enquiry.activity_name }}</p>
+              <p class="text-xs text-gray-400 mt-0.5">
+                Requested · {{ enquiry.requested_date }}
+                <span v-if="enquiry.preferred_time">at {{ enquiry.preferred_time }}</span>
+                · {{ enquiry.participant_count }} participants
+                <span v-if="enquiry.date_flexible"> · date/time flexible</span>
+              </p>
+            </div>
+
+            <p v-else class="text-sm text-gray-400">No activity specified.</p>
           </section>
 
           <!-- Polls / responses -->
