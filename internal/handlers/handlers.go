@@ -75,6 +75,8 @@ func NewRouter(pool *pgxpool.Pool, cfg *config.Config) http.Handler {
 		r.Use(h.RequireSession, h.RequireInstructor)
 		r.Get("/instructor/me", h.InstructorMe)
 		r.Put("/instructor/me", h.UpdateInstructorMe)
+		r.Get("/instructor/qualifications", h.InstructorQualifications)
+		r.Get("/instructor/activities", h.InstructorActivities)
 		r.Get("/instructor/bookings", h.InstructorBookings)
 	})
 

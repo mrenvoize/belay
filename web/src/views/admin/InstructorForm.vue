@@ -24,6 +24,10 @@ const activities = ref([])
 const qualSaving = ref(false)
 const qualError = ref('')
 const newQual = reactive({ activity_id: '', level: 'supervising', qualified_at: '', expires_at: '' })
+const editingQual = ref(null)
+const editForm = reactive({ level: '', qualified_at: '', expires_at: '' })
+const renewingQual = ref(null)
+const renewExpiresAt = ref('')
 
 const availableActivities = computed(() =>
   activities.value.filter(a => !qualifications.value.some(q => q.activity_id === a.id))
@@ -95,6 +99,64 @@ async function addQualification() {
 async function removeQualification(activityId) {
   await client.delete(`/admin/instructors/${route.params.id}/qualifications/${activityId}`)
   qualifications.value = qualifications.value.filter(q => q.activity_id !== activityId)
+}
+
+function startEdit(q) {
+  editingQual.value = q.activity_id
+  renewingQual.value = null
+  Object.assign(editForm, { level: q.level, qualified_at: q.qualified_at, expires_at: q.expires_at ?? '' })
+}
+
+function cancelEdit() {
+  editingQual.value = null
+}
+
+async function saveEdit(activityId) {
+  qualError.value = ''
+  qualSaving.value = true
+  try {
+    await client.put(
+      `/admin/instructors/${route.params.id}/qualifications/${activityId}`,
+      { level: editForm.level, qualified_at: editForm.qualified_at, expires_at: editForm.expires_at || undefined }
+    )
+    const { data } = await client.get(`/admin/instructors/${route.params.id}`)
+    qualifications.value = data.qualifications ?? []
+    editingQual.value = null
+  } catch (e) {
+    qualError.value = e.response?.data?.error ?? 'Failed to save qualification.'
+  } finally {
+    qualSaving.value = false
+  }
+}
+
+function startRenew(q) {
+  renewingQual.value = q.activity_id
+  editingQual.value = null
+  const next = new Date()
+  next.setFullYear(next.getFullYear() + 1)
+  renewExpiresAt.value = next.toISOString().slice(0, 10)
+}
+
+function cancelRenew() {
+  renewingQual.value = null
+}
+
+async function saveRenew(q) {
+  qualError.value = ''
+  qualSaving.value = true
+  try {
+    await client.put(
+      `/admin/instructors/${route.params.id}/qualifications/${q.activity_id}`,
+      { level: q.level, qualified_at: q.qualified_at, expires_at: renewExpiresAt.value }
+    )
+    const { data } = await client.get(`/admin/instructors/${route.params.id}`)
+    qualifications.value = data.qualifications ?? []
+    renewingQual.value = null
+  } catch (e) {
+    qualError.value = e.response?.data?.error ?? 'Failed to renew qualification.'
+  } finally {
+    qualSaving.value = false
+  }
 }
 
 function levelLabel(level) {
@@ -197,22 +259,68 @@ function levelLabel(level) {
           <div
             v-for="q in qualifications"
             :key="q.activity_id"
-            class="flex items-center justify-between bg-white border border-gray-200 rounded-lg px-4 py-3 text-sm"
+            class="bg-white border border-gray-200 rounded-lg text-sm"
           >
-            <div>
-              <span class="font-medium text-gray-900">{{ q.activity_name }}</span>
-              <span class="ml-2 text-xs font-medium px-1.5 py-0.5 rounded bg-gray-100 text-gray-600">
-                {{ levelLabel(q.level) }}
-              </span>
-              <span class="ml-2 text-gray-500">from {{ q.qualified_at }}</span>
-              <span v-if="q.expires_at" class="text-gray-400"> · expires {{ q.expires_at }}</span>
+            <!-- View row -->
+            <div v-if="editingQual !== q.activity_id && renewingQual !== q.activity_id" class="flex items-center justify-between px-4 py-3">
+              <div>
+                <span class="font-medium text-gray-900">{{ q.activity_name }}</span>
+                <span class="ml-2 text-xs font-medium px-1.5 py-0.5 rounded bg-gray-100 text-gray-600">
+                  {{ levelLabel(q.level) }}
+                </span>
+                <span class="ml-2 text-gray-500">from {{ q.qualified_at }}</span>
+                <span v-if="q.expires_at" class="text-gray-400"> · expires {{ q.expires_at }}</span>
+              </div>
+              <div class="flex items-center gap-3 ml-4 shrink-0">
+                <button class="text-xs text-blue-600 hover:text-blue-800" @click="startEdit(q)">Edit</button>
+                <button class="text-xs text-green-600 hover:text-green-800" @click="startRenew(q)">Renew</button>
+                <button class="text-xs text-red-500 hover:text-red-700" @click="removeQualification(q.activity_id)">Remove</button>
+              </div>
             </div>
-            <button
-              class="text-xs text-red-500 hover:text-red-700 ml-4 shrink-0"
-              @click="removeQualification(q.activity_id)"
-            >
-              Remove
-            </button>
+
+            <!-- Edit row -->
+            <div v-else-if="editingQual === q.activity_id" class="px-4 py-3 space-y-3">
+              <p class="text-xs font-semibold text-gray-600">Editing: {{ q.activity_name }}</p>
+              <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                  <label class="block text-xs font-medium text-gray-600 mb-1">Level</label>
+                  <select v-model="editForm.level" class="w-full px-3 py-1.5 border border-gray-300 rounded text-sm focus:outline-none focus:ring-2 focus:ring-gray-900">
+                    <option value="supervising">Supervising</option>
+                    <option value="basic">Basic</option>
+                    <option value="training">Training</option>
+                  </select>
+                </div>
+                <div>
+                  <label class="block text-xs font-medium text-gray-600 mb-1">Qualified from</label>
+                  <input v-model="editForm.qualified_at" type="date" class="w-full px-3 py-1.5 border border-gray-300 rounded text-sm focus:outline-none focus:ring-2 focus:ring-gray-900" />
+                </div>
+                <div>
+                  <label class="block text-xs font-medium text-gray-600 mb-1">Expires <span class="text-gray-400">(optional)</span></label>
+                  <input v-model="editForm.expires_at" type="date" class="w-full px-3 py-1.5 border border-gray-300 rounded text-sm focus:outline-none focus:ring-2 focus:ring-gray-900" />
+                </div>
+              </div>
+              <div class="flex gap-2">
+                <button :disabled="qualSaving" class="bg-gray-900 text-white text-xs font-medium px-3 py-1.5 rounded hover:bg-gray-800 disabled:opacity-50" @click="saveEdit(q.activity_id)">
+                  {{ qualSaving ? 'Saving…' : 'Save' }}
+                </button>
+                <button class="text-xs text-gray-500 hover:text-gray-900 py-1.5" @click="cancelEdit">Cancel</button>
+              </div>
+            </div>
+
+            <!-- Renew row -->
+            <div v-else-if="renewingQual === q.activity_id" class="px-4 py-3 space-y-3">
+              <p class="text-xs font-semibold text-gray-600">Renewing: {{ q.activity_name }}</p>
+              <div class="flex items-end gap-3">
+                <div>
+                  <label class="block text-xs font-medium text-gray-600 mb-1">New expiry date</label>
+                  <input v-model="renewExpiresAt" type="date" class="px-3 py-1.5 border border-gray-300 rounded text-sm focus:outline-none focus:ring-2 focus:ring-gray-900" />
+                </div>
+                <button :disabled="!renewExpiresAt || qualSaving" class="bg-green-700 text-white text-xs font-medium px-3 py-1.5 rounded hover:bg-green-800 disabled:opacity-50" @click="saveRenew(q)">
+                  {{ qualSaving ? 'Saving…' : 'Confirm renewal' }}
+                </button>
+                <button class="text-xs text-gray-500 hover:text-gray-900 py-1.5" @click="cancelRenew">Cancel</button>
+              </div>
+            </div>
           </div>
         </div>
         <p v-else class="text-sm text-gray-400 mb-5">No qualifications recorded yet.</p>

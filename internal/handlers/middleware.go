@@ -53,7 +53,7 @@ func (h *Handler) RequireAdmin(next http.Handler) http.Handler {
 func (h *Handler) RequireInstructor(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		session := SessionFromContext(r.Context())
-		if session == nil || session.Role != "instructor" {
+		if session == nil || (session.Role != "instructor" && session.Role != "admin") {
 			writeError(w, http.StatusForbidden, "forbidden")
 			return
 		}

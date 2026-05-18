@@ -92,6 +92,11 @@ const router = createRouter({
           name: 'instructor-bookings',
           component: () => import('@/views/instructor/MyBookings.vue'),
         },
+        {
+          path: 'qualifications',
+          name: 'instructor-qualifications',
+          component: () => import('@/views/instructor/MyQualifications.vue'),
+        },
       ],
     },
   ],

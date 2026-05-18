@@ -59,6 +59,45 @@ func (h *Handler) UpdateInstructorMe(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, updated)
 }
 
+func (h *Handler) InstructorQualifications(w http.ResponseWriter, r *http.Request) {
+	session := SessionFromContext(r.Context())
+	if !session.SubjectID.Valid {
+		writeError(w, http.StatusInternalServerError, "session missing subject")
+		return
+	}
+	quals, err := h.q.GetQualificationsByInstructor(r.Context(), session.SubjectID.UUID)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to fetch qualifications")
+		return
+	}
+	if quals == nil {
+		quals = []db.GetQualificationsByInstructorRow{}
+	}
+	writeJSON(w, http.StatusOK, quals)
+}
+
+func (h *Handler) InstructorActivities(w http.ResponseWriter, r *http.Request) {
+	session := SessionFromContext(r.Context())
+	if !session.SubjectID.Valid {
+		writeError(w, http.StatusInternalServerError, "session missing subject")
+		return
+	}
+	instr, err := h.q.GetInstructor(r.Context(), session.SubjectID.UUID)
+	if err != nil {
+		writeError(w, http.StatusNotFound, "instructor not found")
+		return
+	}
+	activities, err := h.q.ListActivities(r.Context(), instr.OrganisationID)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to fetch activities")
+		return
+	}
+	if activities == nil {
+		activities = []db.Activity{}
+	}
+	writeJSON(w, http.StatusOK, activities)
+}
+
 func (h *Handler) InstructorBookings(w http.ResponseWriter, r *http.Request) {
 	session := SessionFromContext(r.Context())
 	if !session.SubjectID.Valid {

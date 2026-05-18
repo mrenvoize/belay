@@ -84,6 +84,11 @@ func (h *Handler) VerifyToken(w http.ResponseWriter, r *http.Request) {
 	if h.cfg.IsAdminEmail(link.Email) {
 		role = "admin"
 		redirectTo = "/admin"
+		// If the admin email also belongs to an instructor record, link it so
+		// the admin can use the instructor portal with their own data.
+		if instructor, err := h.q.GetInstructorByEmail(r.Context(), link.Email); err == nil {
+			subjectID = uuid.NullUUID{UUID: instructor.ID, Valid: true}
+		}
 	} else {
 		instructor, err := h.q.GetInstructorByEmail(r.Context(), link.Email)
 		if err != nil {
