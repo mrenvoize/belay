@@ -6,6 +6,7 @@ const submitted = ref(false)
 const loading = ref(false)
 const error = ref('')
 const activities = ref([])
+const formInfo = ref(null)
 
 const form = reactive({
   contact_name: '',
@@ -13,7 +14,7 @@ const form = reactive({
   contact_phone: '',
   group_name: '',
   participant_count: '',
-  activity_id: '',
+  activity_ids: [],
   requested_date: '',
   preferred_time: '',
   date_flexible: false,
@@ -22,10 +23,14 @@ const form = reactive({
 
 onMounted(async () => {
   try {
-    const { data } = await client.get('/activities')
-    activities.value = data ?? []
+    const [activitiesRes, settingsRes] = await Promise.all([
+      client.get('/activities'),
+      client.get('/settings'),
+    ])
+    activities.value = activitiesRes.data ?? []
+    formInfo.value = settingsRes.data?.enquiry_form_info ?? null
   } catch {
-    // Non-fatal — form still works, just no activity picker
+    // Non-fatal — form still works without these
   }
 })
 
@@ -36,8 +41,6 @@ async function submit() {
     await client.post('/enquiries', {
       ...form,
       participant_count: Number(form.participant_count),
-      preferred_time: form.preferred_time || undefined,
-      activity_id: form.activity_id || undefined,
     })
     submitted.value = true
   } catch {
@@ -55,6 +58,11 @@ async function submit() {
       <p class="mt-2 text-gray-600">
         Fill in the form below and we'll be in touch once we've confirmed instructor availability.
       </p>
+    </div>
+
+    <!-- Configurable info block -->
+    <div v-if="formInfo" class="mb-8 bg-blue-50 border border-blue-200 rounded-lg p-5">
+      <p class="text-sm text-blue-900 whitespace-pre-wrap">{{ formInfo }}</p>
     </div>
 
     <div v-if="submitted" class="bg-green-50 border border-green-200 rounded-lg p-6">
@@ -140,19 +148,28 @@ async function submit() {
         <legend class="text-sm font-semibold text-gray-900 uppercase tracking-wide">Activity & scheduling</legend>
 
         <div v-if="activities.length">
-          <label for="activity_id" class="block text-sm font-medium text-gray-700 mb-1">Activity</label>
-          <select
-            id="activity_id"
-            v-model="form.activity_id"
-            required
-            class="w-full sm:w-80 px-3 py-2 border border-gray-300 rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-gray-900"
-          >
-            <option value="">Select an activity…</option>
-            <option v-for="a in activities" :key="a.id" :value="a.id">{{ a.name }}</option>
-          </select>
-          <p v-if="form.activity_id" class="mt-1 text-xs text-gray-500">
-            {{ activities.find(a => a.id === form.activity_id)?.description }}
+          <p class="block text-sm font-medium text-gray-700 mb-2">
+            Activities <span class="text-gray-400 font-normal">(select all that apply)</span>
           </p>
+          <div class="space-y-2">
+            <label
+              v-for="a in activities"
+              :key="a.id"
+              class="flex items-start gap-3 p-3 border border-gray-200 rounded-md cursor-pointer hover:bg-gray-50"
+              :class="{ 'border-gray-900 bg-gray-50': form.activity_ids.includes(a.id) }"
+            >
+              <input
+                v-model="form.activity_ids"
+                type="checkbox"
+                :value="a.id"
+                class="mt-0.5 h-4 w-4 rounded border-gray-300 text-gray-900 focus:ring-gray-900"
+              />
+              <div>
+                <span class="text-sm font-medium text-gray-900">{{ a.name }}</span>
+                <span v-if="a.description" class="block text-xs text-gray-500 mt-0.5">{{ a.description }}</span>
+              </div>
+            </label>
+          </div>
         </div>
 
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -167,13 +184,12 @@ async function submit() {
             />
           </div>
           <div>
-            <label for="preferred_time" class="block text-sm font-medium text-gray-700 mb-1">
-              Preferred start time <span class="text-gray-400">(optional)</span>
-            </label>
+            <label for="preferred_time" class="block text-sm font-medium text-gray-700 mb-1">Preferred start time</label>
             <input
               id="preferred_time"
               v-model="form.preferred_time"
               type="time"
+              required
               class="w-full px-3 py-2 border border-gray-300 rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-gray-900"
             />
           </div>

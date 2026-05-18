@@ -73,6 +73,11 @@ const router = createRouter({
           name: 'admin-sites',
           component: () => import('@/views/admin/SiteList.vue'),
         },
+        {
+          path: 'settings',
+          name: 'admin-settings',
+          component: () => import('@/views/admin/Settings.vue'),
+        },
       ],
     },
 

@@ -32,6 +32,7 @@ func NewRouter(pool *pgxpool.Pool, cfg *config.Config) http.Handler {
 	r.Post("/auth/magic-link", h.RequestMagicLink)
 	r.Get("/auth/verify/{token}", h.VerifyToken)
 	r.Post("/auth/logout", h.Logout)
+	r.Get("/settings", h.GetPublicSettings)
 	r.Get("/activities", h.ListPublicActivities)
 	r.Post("/enquiries", h.CreateEnquiry)
 	r.Get("/poll/{token}", h.GetPoll)
@@ -64,11 +65,17 @@ func NewRouter(pool *pgxpool.Pool, cfg *config.Config) http.Handler {
 		r.Put("/admin/instructors/{id}/qualifications/{activity_id}", h.UpsertQualification)
 		r.Delete("/admin/instructors/{id}/qualifications/{activity_id}", h.DeleteQualification)
 
+		r.Get("/admin/settings", h.GetOrgSettings)
+		r.Put("/admin/settings", h.UpdateOrgSettings)
+
 		r.Get("/admin/enquiries", h.ListEnquiries)
 		r.Get("/admin/enquiries/{id}", h.GetEnquiryDetail)
 		r.Post("/admin/enquiries/{id}/canvass", h.CanvassEnquiry)
 		r.Post("/admin/enquiries/{id}/confirm", h.ConfirmEnquiry)
 		r.Post("/admin/enquiries/{id}/decline", h.DeclineEnquiry)
+		r.Post("/admin/enquiries/{id}/activities", h.AddEnquiryActivitySlot)
+		r.Put("/admin/enquiries/{id}/activities/{slot_id}", h.UpdateEnquiryActivitySlot)
+		r.Delete("/admin/enquiries/{id}/activities/{slot_id}", h.DeleteEnquiryActivitySlot)
 	})
 
 	// Instructor-only routes

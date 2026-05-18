@@ -9,16 +9,82 @@ const loading = ref(true)
 const actionLoading = ref(false)
 const error = ref('')
 
+// Activity slot management
+const allActivities = ref([])
+const addingSlot = ref(false)
+const newSlot = ref({ activity_id: '', participant_count: 0 })
+const slotSaving = ref(false)
+const editingSlot = ref(null)  // slot id being edited
+const editSlot = ref({})
+const editMessage = ref('')
+
+async function loadEnquiry() {
+  const { data } = await client.get(`/admin/enquiries/${route.params.id}`)
+  enquiry.value = data
+  if (newSlot.value.participant_count === 0) {
+    newSlot.value.participant_count = data.participant_count
+  }
+}
+
 onMounted(async () => {
   try {
-    const { data } = await client.get(`/admin/enquiries/${route.params.id}`)
-    enquiry.value = data
+    const [, activitiesRes] = await Promise.all([
+      loadEnquiry(),
+      client.get('/admin/activities'),
+    ])
+    allActivities.value = activitiesRes.data ?? []
   } catch {
     error.value = 'Failed to load enquiry.'
   } finally {
     loading.value = false
   }
 })
+
+async function addSlot() {
+  if (!newSlot.value.activity_id) return
+  slotSaving.value = true
+  try {
+    await client.post(`/admin/enquiries/${route.params.id}/activities`, newSlot.value)
+    await loadEnquiry()
+    newSlot.value = { activity_id: '', participant_count: enquiry.value.participant_count }
+    addingSlot.value = false
+  } finally {
+    slotSaving.value = false
+  }
+}
+
+function startEditSlot(slot) {
+  editingSlot.value = slot.id
+  editSlot.value = {
+    participant_count: slot.participant_count,
+    site_id: slot.site_id ?? '',
+    start_time: slot.start_time ? slot.start_time.slice(0, 16) : '',
+    end_time: slot.end_time ? slot.end_time.slice(0, 16) : '',
+  }
+  editMessage.value = ''
+}
+
+async function saveEditSlot(slotId) {
+  slotSaving.value = true
+  try {
+    const payload = { ...editSlot.value }
+    if (editMessage.value) payload.message = editMessage.value
+    if (!payload.site_id) delete payload.site_id
+    if (!payload.start_time) delete payload.start_time
+    if (!payload.end_time) delete payload.end_time
+    await client.put(`/admin/enquiries/${route.params.id}/activities/${slotId}`, payload)
+    await loadEnquiry()
+    editingSlot.value = null
+  } finally {
+    slotSaving.value = false
+  }
+}
+
+async function deleteSlot(slotId) {
+  if (!window.confirm('Remove this activity slot?')) return
+  await client.delete(`/admin/enquiries/${route.params.id}/activities/${slotId}`)
+  await loadEnquiry()
+}
 
 async function canvass() {
   actionLoading.value = true
@@ -86,7 +152,6 @@ const pollStatusColour = {
         <div>
           <h1 class="text-2xl font-semibold text-gray-900">{{ enquiry.group_name }}</h1>
           <p class="text-sm text-gray-500 mt-1">
-            <span v-if="enquiry.activity_name" class="font-medium text-gray-700">{{ enquiry.activity_name }} · </span>
             {{ enquiry.requested_date }}
             <span v-if="enquiry.preferred_time"> at {{ enquiry.preferred_time }}</span>
             <span v-if="enquiry.date_flexible" class="ml-1 text-xs text-amber-600">(flexible)</span>
@@ -112,37 +177,109 @@ const pollStatusColour = {
             </dl>
           </section>
 
-          <!-- Activities -->
+          <!-- Activity slots -->
           <section class="bg-white border border-gray-200 rounded-lg p-5">
-            <h2 class="text-sm font-semibold text-gray-900 mb-3">Activities</h2>
-
-            <!-- Formal slots (admin-assigned with site/time) -->
-            <ul v-if="enquiry.activities?.length" class="space-y-2">
-              <li
-                v-for="act in enquiry.activities"
-                :key="act.id"
-                class="text-sm border border-gray-100 rounded p-3"
+            <div class="flex items-center justify-between mb-3">
+              <h2 class="text-sm font-semibold text-gray-900">Activity slots</h2>
+              <button
+                v-if="!addingSlot"
+                class="text-xs text-blue-600 hover:text-blue-800"
+                @click="addingSlot = true"
               >
-                <p class="font-medium text-gray-900">{{ act.activity_name }}</p>
-                <p class="text-gray-500 text-xs mt-0.5">
-                  {{ act.site_name }} · {{ act.start_time }} – {{ act.end_time }}
-                  · {{ act.participant_count }} participants
-                </p>
-              </li>
-            </ul>
-
-            <!-- Requested activity from enquiry form, no formal slot yet -->
-            <div v-else-if="enquiry.activity_name" class="text-sm border border-gray-100 rounded p-3">
-              <p class="font-medium text-gray-900">{{ enquiry.activity_name }}</p>
-              <p class="text-xs text-gray-400 mt-0.5">
-                Requested · {{ enquiry.requested_date }}
-                <span v-if="enquiry.preferred_time">at {{ enquiry.preferred_time }}</span>
-                · {{ enquiry.participant_count }} participants
-                <span v-if="enquiry.date_flexible"> · date/time flexible</span>
-              </p>
+                + Add slot
+              </button>
             </div>
 
-            <p v-else class="text-sm text-gray-400">No activity specified.</p>
+            <!-- Existing slots -->
+            <div v-if="enquiry.activities?.length" class="space-y-3 mb-3">
+              <div
+                v-for="slot in enquiry.activities"
+                :key="slot.id"
+                class="border border-gray-100 rounded-lg"
+              >
+                <!-- View -->
+                <div v-if="editingSlot !== slot.id" class="flex items-start justify-between p-3 text-sm">
+                  <div>
+                    <p class="font-medium text-gray-900">{{ slot.activity_name }}</p>
+                    <p class="text-xs text-gray-500 mt-0.5">
+                      <span v-if="slot.site_name">{{ slot.site_name }} · </span>
+                      <span v-if="slot.start_time">{{ slot.start_time }} – {{ slot.end_time }} · </span>
+                      {{ slot.participant_count }} participants
+                    </p>
+                  </div>
+                  <div class="flex gap-3 ml-4 shrink-0">
+                    <button class="text-xs text-blue-600 hover:text-blue-800" @click="startEditSlot(slot)">Edit</button>
+                    <button class="text-xs text-red-500 hover:text-red-700" @click="deleteSlot(slot.id)">Remove</button>
+                  </div>
+                </div>
+
+                <!-- Edit -->
+                <div v-else class="p-3 space-y-3 text-sm">
+                  <p class="font-medium text-gray-700">{{ slot.activity_name }}</p>
+                  <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label class="block text-xs font-medium text-gray-600 mb-1">Participants</label>
+                      <input v-model.number="editSlot.participant_count" type="number" min="1"
+                        class="w-full px-3 py-1.5 border border-gray-300 rounded text-sm focus:outline-none focus:ring-2 focus:ring-gray-900" />
+                    </div>
+                    <div>
+                      <label class="block text-xs font-medium text-gray-600 mb-1">Start time</label>
+                      <input v-model="editSlot.start_time" type="datetime-local"
+                        class="w-full px-3 py-1.5 border border-gray-300 rounded text-sm focus:outline-none focus:ring-2 focus:ring-gray-900" />
+                    </div>
+                    <div>
+                      <label class="block text-xs font-medium text-gray-600 mb-1">End time</label>
+                      <input v-model="editSlot.end_time" type="datetime-local"
+                        class="w-full px-3 py-1.5 border border-gray-300 rounded text-sm focus:outline-none focus:ring-2 focus:ring-gray-900" />
+                    </div>
+                  </div>
+                  <div>
+                    <label class="block text-xs font-medium text-gray-600 mb-1">
+                      Message to enquiree <span class="text-gray-400">(optional — leave blank to update silently)</span>
+                    </label>
+                    <textarea v-model="editMessage" rows="2" placeholder="e.g. We've updated your session to start at 10:00…"
+                      class="w-full px-3 py-1.5 border border-gray-300 rounded text-sm focus:outline-none focus:ring-2 focus:ring-gray-900 resize-none" />
+                  </div>
+                  <div class="flex gap-2">
+                    <button :disabled="slotSaving"
+                      class="bg-gray-900 text-white text-xs font-medium px-3 py-1.5 rounded hover:bg-gray-800 disabled:opacity-50"
+                      @click="saveEditSlot(slot.id)">
+                      {{ slotSaving ? 'Saving…' : 'Save' }}
+                    </button>
+                    <button class="text-xs text-gray-500 hover:text-gray-900 py-1.5" @click="editingSlot = null">Cancel</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <p v-else-if="!addingSlot" class="text-sm text-gray-400 mb-3">No activity slots yet.</p>
+
+            <!-- Add slot form -->
+            <div v-if="addingSlot" class="border border-dashed border-gray-300 rounded-lg p-3 space-y-3 text-sm">
+              <p class="text-xs font-semibold text-gray-600 uppercase tracking-wide">New slot</p>
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label class="block text-xs font-medium text-gray-600 mb-1">Activity</label>
+                  <select v-model="newSlot.activity_id"
+                    class="w-full px-3 py-1.5 border border-gray-300 rounded text-sm focus:outline-none focus:ring-2 focus:ring-gray-900">
+                    <option value="">Select…</option>
+                    <option v-for="a in allActivities" :key="a.id" :value="a.id">{{ a.name }}</option>
+                  </select>
+                </div>
+                <div>
+                  <label class="block text-xs font-medium text-gray-600 mb-1">Participants</label>
+                  <input v-model.number="newSlot.participant_count" type="number" min="1"
+                    class="w-full px-3 py-1.5 border border-gray-300 rounded text-sm focus:outline-none focus:ring-2 focus:ring-gray-900" />
+                </div>
+              </div>
+              <div class="flex gap-2">
+                <button :disabled="!newSlot.activity_id || slotSaving"
+                  class="bg-gray-900 text-white text-xs font-medium px-3 py-1.5 rounded hover:bg-gray-800 disabled:opacity-50"
+                  @click="addSlot">
+                  {{ slotSaving ? 'Saving…' : 'Add slot' }}
+                </button>
+                <button class="text-xs text-gray-500 hover:text-gray-900 py-1.5" @click="addingSlot = false">Cancel</button>
+              </div>
+            </div>
           </section>
 
           <!-- Polls / responses -->

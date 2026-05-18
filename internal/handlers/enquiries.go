@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"log/slog"
@@ -14,28 +15,118 @@ import (
 	"github.com/martinrenvoize/belay/internal/notify"
 )
 
+// runCanvass polls qualified instructors for an enquiry. It derives the activity
+// list from enquiry_activities rows so it works for multi-activity bookings.
+func (h *Handler) runCanvass(ctx context.Context, enquiry db.Enquiry) error {
+	slots, err := h.q.GetEnquiryActivities(ctx, enquiry.ID)
+	if err != nil {
+		return fmt.Errorf("get enquiry activities: %w", err)
+	}
+
+	activityIDs := make([]uuid.UUID, 0, len(slots))
+	activityNames := make([]string, 0, len(slots))
+	for _, s := range slots {
+		activityIDs = append(activityIDs, s.ActivityID)
+		activityNames = append(activityNames, s.ActivityName)
+	}
+
+	var instructors []db.Instructor
+	if len(activityIDs) > 0 {
+		instructors, err = h.q.GetQualifiedInstructorsForActivities(ctx, db.GetQualifiedInstructorsForActivitiesParams{
+			Column1:        activityIDs,
+			OrganisationID: enquiry.OrganisationID,
+		})
+	} else {
+		instructors, err = h.q.ListInstructors(ctx, db.ListInstructorsParams{
+			OrganisationID: enquiry.OrganisationID,
+			Column2:        true,
+		})
+	}
+	if err != nil {
+		return fmt.Errorf("list instructors: %w", err)
+	}
+
+	dateStr := enquiry.RequestedDate.Time.Format("Monday, 2 January 2006")
+	scheduleStr := dateStr
+	if enquiry.PreferredTime != nil && *enquiry.PreferredTime != "" {
+		scheduleStr += " at " + *enquiry.PreferredTime
+	}
+	if enquiry.DateFlexible {
+		scheduleStr += " (date/time flexible)"
+	}
+	activityLine := ""
+	if len(activityNames) > 0 {
+		activityLine = fmt.Sprintf("Activities: %s\n", joinStrings(activityNames))
+	}
+
+	expiresAt := pgtype.Timestamptz{Time: time.Now().Add(48 * time.Hour), Valid: true}
+	for _, instr := range instructors {
+		poll, err := h.q.CreatePoll(ctx, db.CreatePollParams{
+			EnquiryID:    enquiry.ID,
+			InstructorID: instr.ID,
+			Channel:      instr.NotificationChannel,
+			ExpiresAt:    expiresAt,
+		})
+		if err != nil {
+			slog.Error("failed to create poll", "instructor_id", instr.ID, "err", err)
+			continue
+		}
+		pollURL := fmt.Sprintf("%s/poll/%s", h.cfg.BaseURL, poll.Token)
+		msg := notify.Message{
+			Subject: fmt.Sprintf("Availability request: %s on %s", enquiry.GroupName, enquiry.RequestedDate.Time.Format("2 Jan 2006")),
+			Body: fmt.Sprintf(
+				"Hi %s,\n\nWe'd love to know if you're available for the following session:\n\nGroup: %s\n%sDate: %s\nParticipants: %d\n\nPlease respond here:\n%s\n\nThis link expires in 48 hours.",
+				instr.Name, enquiry.GroupName, activityLine, scheduleStr,
+				enquiry.ParticipantCount, pollURL,
+			),
+		}
+		if err := h.email.Send(ctx, instr.Email, instr.Name, msg); err != nil {
+			slog.Error("failed to send poll notification", "instructor_id", instr.ID, "err", err)
+		}
+	}
+
+	if _, err := h.q.UpdateEnquiryStatus(ctx, db.UpdateEnquiryStatusParams{
+		ID: enquiry.ID, Status: "canvassing",
+	}); err != nil {
+		return fmt.Errorf("update enquiry status: %w", err)
+	}
+	return nil
+}
+
+func joinStrings(ss []string) string {
+	result := ""
+	for i, s := range ss {
+		if i > 0 {
+			result += ", "
+		}
+		result += s
+	}
+	return result
+}
+
 // --- Public ---
 
 func (h *Handler) CreateEnquiry(w http.ResponseWriter, r *http.Request) {
-	orgID, ok := h.resolveOrgID(w, r)
+	org, ok := h.resolveOrg(w, r)
 	if !ok {
 		return
 	}
 	var body struct {
-		ContactName      string  `json:"contact_name"`
-		ContactEmail     string  `json:"contact_email"`
-		ContactPhone     *string `json:"contact_phone"`
-		GroupName        string  `json:"group_name"`
-		ParticipantCount int32   `json:"participant_count"`
-		RequestedDate    string  `json:"requested_date"`
-		PreferredTime    *string `json:"preferred_time"`
-		DateFlexible     bool    `json:"date_flexible"`
-		ActivityID       *string `json:"activity_id"`
-		Notes            *string `json:"notes"`
+		ContactName      string   `json:"contact_name"`
+		ContactEmail     string   `json:"contact_email"`
+		ContactPhone     *string  `json:"contact_phone"`
+		GroupName        string   `json:"group_name"`
+		ParticipantCount int32    `json:"participant_count"`
+		RequestedDate    string   `json:"requested_date"`
+		PreferredTime    string   `json:"preferred_time"`
+		DateFlexible     bool     `json:"date_flexible"`
+		ActivityIDs      []string `json:"activity_ids"`
+		Notes            *string  `json:"notes"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil ||
-		body.ContactName == "" || body.ContactEmail == "" || body.GroupName == "" || body.RequestedDate == "" {
-		writeError(w, http.StatusBadRequest, "contact_name, contact_email, group_name and requested_date are required")
+		body.ContactName == "" || body.ContactEmail == "" || body.GroupName == "" ||
+		body.RequestedDate == "" || body.PreferredTime == "" {
+		writeError(w, http.StatusBadRequest, "contact_name, contact_email, group_name, requested_date and preferred_time are required")
 		return
 	}
 	t, err := time.Parse("2006-01-02", body.RequestedDate)
@@ -43,26 +134,16 @@ func (h *Handler) CreateEnquiry(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid requested_date format (expected YYYY-MM-DD)")
 		return
 	}
-	var activityID uuid.NullUUID
-	if body.ActivityID != nil && *body.ActivityID != "" {
-		parsed, err := uuid.Parse(*body.ActivityID)
-		if err != nil {
-			writeError(w, http.StatusBadRequest, "invalid activity_id")
-			return
-		}
-		activityID = uuid.NullUUID{UUID: parsed, Valid: true}
-	}
 	enquiry, err := h.q.CreateEnquiry(r.Context(), db.CreateEnquiryParams{
-		OrganisationID:   orgID,
+		OrganisationID:   org.ID,
 		ContactName:      body.ContactName,
 		ContactEmail:     body.ContactEmail,
 		ContactPhone:     body.ContactPhone,
 		GroupName:        body.GroupName,
 		ParticipantCount: body.ParticipantCount,
 		RequestedDate:    pgtype.Date{Time: t, Valid: true},
-		PreferredTime:    body.PreferredTime,
+		PreferredTime:    &body.PreferredTime,
 		DateFlexible:     body.DateFlexible,
-		ActivityID:       activityID,
 		Notes:            body.Notes,
 	})
 	if err != nil {
@@ -70,31 +151,52 @@ func (h *Handler) CreateEnquiry(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Send confirmation email to the requester.
-	activityName := "your chosen activity"
-	if activityID.Valid {
-		if activity, err := h.q.GetActivity(r.Context(), activityID.UUID); err == nil {
-			activityName = activity.Name
+	// Create one enquiry_activity row per selected activity.
+	var activityNames []string
+	for _, idStr := range body.ActivityIDs {
+		activityID, err := uuid.Parse(idStr)
+		if err != nil {
+			continue
+		}
+		if _, err := h.q.AddEnquiryActivity(r.Context(), db.AddEnquiryActivityParams{
+			EnquiryID:        enquiry.ID,
+			ActivityID:       activityID,
+			ParticipantCount: body.ParticipantCount,
+		}); err != nil {
+			slog.ErrorContext(r.Context(), "failed to add enquiry activity", "activity_id", activityID, "err", err)
+			continue
+		}
+		if act, err := h.q.GetActivity(r.Context(), activityID); err == nil {
+			activityNames = append(activityNames, act.Name)
 		}
 	}
-	dateStr := enquiry.RequestedDate.Time.Format("Monday, 2 January 2006")
+
+	// Confirmation email to the requester.
+	activityDesc := "your chosen activity"
+	if len(activityNames) > 0 {
+		activityDesc = joinStrings(activityNames)
+	}
 	timeStr := ""
-	if enquiry.PreferredTime != nil && *enquiry.PreferredTime != "" {
-		timeStr = " at " + *enquiry.PreferredTime
+	if body.PreferredTime != "" {
+		timeStr = " at " + body.PreferredTime
 	}
 	confirmMsg := notify.Message{
 		Subject: "We've received your enquiry — Belay",
 		Body: fmt.Sprintf(
 			"Hi %s,\n\nThank you for your enquiry! We've received your request to book %s for %s on %s%s.\n\nWe'll now check instructor availability and get back to you as soon as we can.\n\nIf you have any questions in the meantime, just reply to this email.",
-			body.ContactName,
-			activityName,
-			body.GroupName,
-			dateStr,
-			timeStr,
+			body.ContactName, activityDesc, body.GroupName,
+			enquiry.RequestedDate.Time.Format("Monday, 2 January 2006"), timeStr,
 		),
 	}
 	if err := h.email.Send(r.Context(), body.ContactEmail, body.ContactName, confirmMsg); err != nil {
-		slog.ErrorContext(r.Context(), "failed to send enquiry confirmation email", "err", err, "email", body.ContactEmail)
+		slog.ErrorContext(r.Context(), "failed to send enquiry confirmation email", "err", err)
+	}
+
+	// Auto-canvass if enabled and at least one activity was specified.
+	if org.AutoCanvassing && len(body.ActivityIDs) > 0 {
+		if err := h.runCanvass(r.Context(), enquiry); err != nil {
+			slog.ErrorContext(r.Context(), "auto-canvass failed", "enquiry_id", enquiry.ID, "err", err)
+		}
 	}
 
 	writeJSON(w, http.StatusCreated, enquiry)
@@ -144,9 +246,8 @@ type enquiryPollDetail struct {
 
 type enquiryDetailResponse struct {
 	db.Enquiry
-	ActivityName *string                     `json:"activity_name"`
-	Activities   []db.GetEnquiryActivitiesRow `json:"activities"`
-	Polls        []enquiryPollDetail          `json:"polls"`
+	Activities []db.GetEnquiryActivitiesRow `json:"activities"`
+	Polls      []enquiryPollDetail          `json:"polls"`
 }
 
 func (h *Handler) GetEnquiryDetail(w http.ResponseWriter, r *http.Request) {
@@ -159,12 +260,6 @@ func (h *Handler) GetEnquiryDetail(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		writeError(w, http.StatusNotFound, "enquiry not found")
 		return
-	}
-	var activityName *string
-	if enquiry.ActivityID.Valid {
-		if act, err := h.q.GetActivity(r.Context(), enquiry.ActivityID.UUID); err == nil {
-			activityName = &act.Name
-		}
 	}
 	activities, _ := h.q.GetEnquiryActivities(r.Context(), id)
 	if activities == nil {
@@ -180,10 +275,9 @@ func (h *Handler) GetEnquiryDetail(w http.ResponseWriter, r *http.Request) {
 		polls[i] = detail
 	}
 	writeJSON(w, http.StatusOK, enquiryDetailResponse{
-		Enquiry:      enquiry,
-		ActivityName: activityName,
-		Activities:   activities,
-		Polls:        polls,
+		Enquiry:    enquiry,
+		Activities: activities,
+		Polls:      polls,
 	})
 }
 
@@ -202,80 +296,13 @@ func (h *Handler) CanvassEnquiry(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusConflict, "enquiry is not in 'new' status")
 		return
 	}
-
-	// Resolve the activity name and build the qualified instructor list.
-	activityName := ""
-	var instructors []db.Instructor
-	if enquiry.ActivityID.Valid {
-		if act, err := h.q.GetActivity(r.Context(), enquiry.ActivityID.UUID); err == nil {
-			activityName = act.Name
-		}
-		instructors, err = h.q.GetQualifiedInstructorsForActivities(r.Context(), db.GetQualifiedInstructorsForActivitiesParams{
-			Column1:        []uuid.UUID{enquiry.ActivityID.UUID},
-			OrganisationID: enquiry.OrganisationID,
-		})
-	} else {
-		// No activity specified — poll all active instructors.
-		instructors, err = h.q.ListInstructors(r.Context(), db.ListInstructorsParams{
-			OrganisationID: enquiry.OrganisationID,
-			Column2:        true,
-		})
-	}
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, "failed to list instructors")
+	if err := h.runCanvass(r.Context(), enquiry); err != nil {
+		writeError(w, http.StatusInternalServerError, "canvassing failed")
 		return
 	}
-
-	// Build human-readable date/time string for the poll email.
-	dateStr := enquiry.RequestedDate.Time.Format("Monday, 2 January 2006")
-	scheduleStr := dateStr
-	if enquiry.PreferredTime != nil && *enquiry.PreferredTime != "" {
-		scheduleStr += " at " + *enquiry.PreferredTime
-	}
-	if enquiry.DateFlexible {
-		scheduleStr += " (date/time flexible)"
-	}
-
-	activityLine := ""
-	if activityName != "" {
-		activityLine = fmt.Sprintf("Activity: %s\n", activityName)
-	}
-
-	expiresAt := pgtype.Timestamptz{Time: time.Now().Add(48 * time.Hour), Valid: true}
-	for _, instr := range instructors {
-		poll, err := h.q.CreatePoll(r.Context(), db.CreatePollParams{
-			EnquiryID:    id,
-			InstructorID: instr.ID,
-			Channel:      instr.NotificationChannel,
-			ExpiresAt:    expiresAt,
-		})
-		if err != nil {
-			slog.Error("failed to create poll", "instructor_id", instr.ID, "err", err)
-			continue
-		}
-		pollURL := fmt.Sprintf("%s/poll/%s", h.cfg.BaseURL, poll.Token)
-		msg := notify.Message{
-			Subject: fmt.Sprintf("Availability request: %s on %s", enquiry.GroupName, enquiry.RequestedDate.Time.Format("2 Jan 2006")),
-			Body: fmt.Sprintf(
-				"Hi %s,\n\nWe'd love to know if you're available for the following session:\n\nGroup: %s\n%sDate: %s\nParticipants: %d\n\nPlease respond here:\n%s\n\nThis link expires in 48 hours.",
-				instr.Name,
-				enquiry.GroupName,
-				activityLine,
-				scheduleStr,
-				enquiry.ParticipantCount,
-				pollURL,
-			),
-		}
-		if err := h.email.Send(r.Context(), instr.Email, instr.Name, msg); err != nil {
-			slog.Error("failed to send poll notification", "instructor_id", instr.ID, "err", err)
-		}
-	}
-	updated, err := h.q.UpdateEnquiryStatus(r.Context(), db.UpdateEnquiryStatusParams{
-		ID:     id,
-		Status: "canvassing",
-	})
+	updated, err := h.q.GetEnquiry(r.Context(), id)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "failed to update enquiry status")
+		writeError(w, http.StatusInternalServerError, "failed to reload enquiry")
 		return
 	}
 	writeJSON(w, http.StatusOK, updated)

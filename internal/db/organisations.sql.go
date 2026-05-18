@@ -14,7 +14,7 @@ import (
 const createOrganisation = `-- name: CreateOrganisation :one
 INSERT INTO organisations (name, slug, timezone)
 VALUES ($1, $2, $3)
-RETURNING id, name, slug, timezone, created_at
+RETURNING id, name, slug, timezone, created_at, auto_canvassing, enquiry_form_info
 `
 
 type CreateOrganisationParams struct {
@@ -32,12 +32,14 @@ func (q *Queries) CreateOrganisation(ctx context.Context, arg CreateOrganisation
 		&i.Slug,
 		&i.Timezone,
 		&i.CreatedAt,
+		&i.AutoCanvassing,
+		&i.EnquiryFormInfo,
 	)
 	return i, err
 }
 
 const getFirstOrganisation = `-- name: GetFirstOrganisation :one
-SELECT id, name, slug, timezone, created_at FROM organisations ORDER BY created_at LIMIT 1
+SELECT id, name, slug, timezone, created_at, auto_canvassing, enquiry_form_info FROM organisations ORDER BY created_at LIMIT 1
 `
 
 func (q *Queries) GetFirstOrganisation(ctx context.Context) (Organisation, error) {
@@ -49,12 +51,14 @@ func (q *Queries) GetFirstOrganisation(ctx context.Context) (Organisation, error
 		&i.Slug,
 		&i.Timezone,
 		&i.CreatedAt,
+		&i.AutoCanvassing,
+		&i.EnquiryFormInfo,
 	)
 	return i, err
 }
 
 const getOrganisation = `-- name: GetOrganisation :one
-SELECT id, name, slug, timezone, created_at FROM organisations WHERE id = $1
+SELECT id, name, slug, timezone, created_at, auto_canvassing, enquiry_form_info FROM organisations WHERE id = $1
 `
 
 func (q *Queries) GetOrganisation(ctx context.Context, id uuid.UUID) (Organisation, error) {
@@ -66,12 +70,14 @@ func (q *Queries) GetOrganisation(ctx context.Context, id uuid.UUID) (Organisati
 		&i.Slug,
 		&i.Timezone,
 		&i.CreatedAt,
+		&i.AutoCanvassing,
+		&i.EnquiryFormInfo,
 	)
 	return i, err
 }
 
 const getOrganisationBySlug = `-- name: GetOrganisationBySlug :one
-SELECT id, name, slug, timezone, created_at FROM organisations WHERE slug = $1
+SELECT id, name, slug, timezone, created_at, auto_canvassing, enquiry_form_info FROM organisations WHERE slug = $1
 `
 
 func (q *Queries) GetOrganisationBySlug(ctx context.Context, slug string) (Organisation, error) {
@@ -83,6 +89,37 @@ func (q *Queries) GetOrganisationBySlug(ctx context.Context, slug string) (Organ
 		&i.Slug,
 		&i.Timezone,
 		&i.CreatedAt,
+		&i.AutoCanvassing,
+		&i.EnquiryFormInfo,
+	)
+	return i, err
+}
+
+const updateOrganisationSettings = `-- name: UpdateOrganisationSettings :one
+UPDATE organisations
+SET auto_canvassing   = $2,
+    enquiry_form_info = $3
+WHERE id = $1
+RETURNING id, name, slug, timezone, created_at, auto_canvassing, enquiry_form_info
+`
+
+type UpdateOrganisationSettingsParams struct {
+	ID              uuid.UUID `json:"id"`
+	AutoCanvassing  bool      `json:"auto_canvassing"`
+	EnquiryFormInfo *string   `json:"enquiry_form_info"`
+}
+
+func (q *Queries) UpdateOrganisationSettings(ctx context.Context, arg UpdateOrganisationSettingsParams) (Organisation, error) {
+	row := q.db.QueryRow(ctx, updateOrganisationSettings, arg.ID, arg.AutoCanvassing, arg.EnquiryFormInfo)
+	var i Organisation
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.Slug,
+		&i.Timezone,
+		&i.CreatedAt,
+		&i.AutoCanvassing,
+		&i.EnquiryFormInfo,
 	)
 	return i, err
 }

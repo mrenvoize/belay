@@ -2,9 +2,9 @@
 INSERT INTO enquiries (
     organisation_id, contact_name, contact_email, contact_phone,
     group_name, participant_count, requested_date, preferred_time,
-    date_flexible, activity_id, notes
+    date_flexible, notes
 ) VALUES (
-    $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11
+    $1, $2, $3, $4, $5, $6, $7, $8, $9, $10
 ) RETURNING *;
 
 -- name: GetEnquiry :one
@@ -29,13 +29,25 @@ INSERT INTO enquiry_activities (
     $1, $2, $3, $4, $5, $6
 ) RETURNING *;
 
+-- name: UpdateEnquiryActivity :one
+UPDATE enquiry_activities
+SET site_id          = $2,
+    start_time       = $3,
+    end_time         = $4,
+    participant_count = $5
+WHERE id = $1
+RETURNING *;
+
+-- name: DeleteEnquiryActivity :exec
+DELETE FROM enquiry_activities WHERE id = $1;
+
 -- name: GetEnquiryActivities :many
 SELECT ea.*, a.name AS activity_name, s.name AS site_name
 FROM enquiry_activities ea
 JOIN activities a ON a.id = ea.activity_id
-JOIN sites s ON s.id = ea.site_id
+LEFT JOIN sites s ON s.id = ea.site_id
 WHERE ea.enquiry_id = $1
-ORDER BY ea.start_time;
+ORDER BY ea.start_time NULLS LAST, ea.id;
 
 -- name: GetEnquiryActivity :one
 SELECT * FROM enquiry_activities WHERE id = $1;

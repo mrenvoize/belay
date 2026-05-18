@@ -81,14 +81,13 @@ type Enquiry struct {
 	UpdatedAt        pgtype.Timestamptz `json:"updated_at"`
 	PreferredTime    *string            `json:"preferred_time"`
 	DateFlexible     bool               `json:"date_flexible"`
-	ActivityID       uuid.NullUUID      `json:"activity_id"`
 }
 
 type EnquiryActivity struct {
 	ID               uuid.UUID          `json:"id"`
 	EnquiryID        uuid.UUID          `json:"enquiry_id"`
 	ActivityID       uuid.UUID          `json:"activity_id"`
-	SiteID           uuid.UUID          `json:"site_id"`
+	SiteID           uuid.NullUUID      `json:"site_id"`
 	StartTime        pgtype.Timestamptz `json:"start_time"`
 	EndTime          pgtype.Timestamptz `json:"end_time"`
 	ParticipantCount int32              `json:"participant_count"`
@@ -131,11 +130,13 @@ type MagicLink struct {
 }
 
 type Organisation struct {
-	ID        uuid.UUID          `json:"id"`
-	Name      string             `json:"name"`
-	Slug      string             `json:"slug"`
-	Timezone  string             `json:"timezone"`
-	CreatedAt pgtype.Timestamptz `json:"created_at"`
+	ID              uuid.UUID          `json:"id"`
+	Name            string             `json:"name"`
+	Slug            string             `json:"slug"`
+	Timezone        string             `json:"timezone"`
+	CreatedAt       pgtype.Timestamptz `json:"created_at"`
+	AutoCanvassing  bool               `json:"auto_canvassing"`
+	EnquiryFormInfo *string            `json:"enquiry_form_info"`
 }
 
 type Session struct {

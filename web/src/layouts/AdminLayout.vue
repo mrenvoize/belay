@@ -16,6 +16,7 @@ const nav = [
   { name: 'Instructors', to: { name: 'admin-instructors' } },
   { name: 'Activities',  to: { name: 'admin-activities' } },
   { name: 'Sites',       to: { name: 'admin-sites' } },
+  { name: 'Settings',    to: { name: 'admin-settings' } },
 ]
 </script>
 

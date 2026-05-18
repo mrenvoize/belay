@@ -3,6 +3,8 @@ package handlers
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
+	"log/slog"
 	"net/http"
 	"time"
 
@@ -11,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/martinrenvoize/belay/internal/db"
+	"github.com/martinrenvoize/belay/internal/notify"
 )
 
 func parseDateParam(s string) (pgtype.Date, error) {
@@ -21,14 +24,19 @@ func parseDateParam(s string) (pgtype.Date, error) {
 	return pgtype.Date{Time: t, Valid: true}, nil
 }
 
-// resolveOrgID fetches the single organisation record, writing a 503 if none exists yet.
-func (h *Handler) resolveOrgID(w http.ResponseWriter, r *http.Request) (uuid.UUID, bool) {
+// resolveOrg fetches the single organisation record, writing a 503 if none exists yet.
+func (h *Handler) resolveOrg(w http.ResponseWriter, r *http.Request) (db.Organisation, bool) {
 	org, err := h.q.GetFirstOrganisation(r.Context())
 	if err != nil {
 		writeError(w, http.StatusServiceUnavailable, "organisation not configured — run migrations")
-		return uuid.UUID{}, false
+		return db.Organisation{}, false
 	}
-	return org.ID, true
+	return org, true
+}
+
+func (h *Handler) resolveOrgID(w http.ResponseWriter, r *http.Request) (uuid.UUID, bool) {
+	org, ok := h.resolveOrg(w, r)
+	return org.ID, ok
 }
 
 func isUniqueViolation(err error) bool {
@@ -408,4 +416,171 @@ func (h *Handler) DeactivateInstructor(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, instructor)
+}
+
+// --- Organisation settings ---
+
+func (h *Handler) GetOrgSettings(w http.ResponseWriter, r *http.Request) {
+	org, ok := h.resolveOrg(w, r)
+	if !ok {
+		return
+	}
+	writeJSON(w, http.StatusOK, org)
+}
+
+func (h *Handler) UpdateOrgSettings(w http.ResponseWriter, r *http.Request) {
+	org, ok := h.resolveOrg(w, r)
+	if !ok {
+		return
+	}
+	var body struct {
+		AutoCanvassing  bool    `json:"auto_canvassing"`
+		EnquiryFormInfo *string `json:"enquiry_form_info"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	updated, err := h.q.UpdateOrganisationSettings(r.Context(), db.UpdateOrganisationSettingsParams{
+		ID:              org.ID,
+		AutoCanvassing:  body.AutoCanvassing,
+		EnquiryFormInfo: body.EnquiryFormInfo,
+	})
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to update settings")
+		return
+	}
+	writeJSON(w, http.StatusOK, updated)
+}
+
+func (h *Handler) GetPublicSettings(w http.ResponseWriter, r *http.Request) {
+	org, ok := h.resolveOrg(w, r)
+	if !ok {
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"enquiry_form_info": org.EnquiryFormInfo,
+	})
+}
+
+// --- Enquiry activity slots (admin) ---
+
+func (h *Handler) AddEnquiryActivitySlot(w http.ResponseWriter, r *http.Request) {
+	enquiryID, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid enquiry id")
+		return
+	}
+	var body struct {
+		ActivityID       string  `json:"activity_id"`
+		SiteID           *string `json:"site_id"`
+		StartTime        *string `json:"start_time"`
+		EndTime          *string `json:"end_time"`
+		ParticipantCount int32   `json:"participant_count"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.ActivityID == "" {
+		writeError(w, http.StatusBadRequest, "activity_id is required")
+		return
+	}
+	activityID, err := uuid.Parse(body.ActivityID)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid activity_id")
+		return
+	}
+	params := db.AddEnquiryActivityParams{
+		EnquiryID:        enquiryID,
+		ActivityID:       activityID,
+		ParticipantCount: body.ParticipantCount,
+	}
+	if body.SiteID != nil {
+		if id, err := uuid.Parse(*body.SiteID); err == nil {
+			params.SiteID = uuid.NullUUID{UUID: id, Valid: true}
+		}
+	}
+	if body.StartTime != nil {
+		if t, err := time.Parse(time.RFC3339, *body.StartTime); err == nil {
+			params.StartTime = pgtype.Timestamptz{Time: t, Valid: true}
+		}
+	}
+	if body.EndTime != nil {
+		if t, err := time.Parse(time.RFC3339, *body.EndTime); err == nil {
+			params.EndTime = pgtype.Timestamptz{Time: t, Valid: true}
+		}
+	}
+	slot, err := h.q.AddEnquiryActivity(r.Context(), params)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to add activity slot")
+		return
+	}
+	writeJSON(w, http.StatusCreated, slot)
+}
+
+func (h *Handler) UpdateEnquiryActivitySlot(w http.ResponseWriter, r *http.Request) {
+	slotID, err := uuid.Parse(chi.URLParam(r, "slot_id"))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid slot id")
+		return
+	}
+	var body struct {
+		SiteID           *string `json:"site_id"`
+		StartTime        *string `json:"start_time"`
+		EndTime          *string `json:"end_time"`
+		ParticipantCount int32   `json:"participant_count"`
+		Message          *string `json:"message"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	params := db.UpdateEnquiryActivityParams{
+		ID:               slotID,
+		ParticipantCount: body.ParticipantCount,
+	}
+	if body.SiteID != nil {
+		if id, err := uuid.Parse(*body.SiteID); err == nil {
+			params.SiteID = uuid.NullUUID{UUID: id, Valid: true}
+		}
+	}
+	if body.StartTime != nil {
+		if t, err := time.Parse(time.RFC3339, *body.StartTime); err == nil {
+			params.StartTime = pgtype.Timestamptz{Time: t, Valid: true}
+		}
+	}
+	if body.EndTime != nil {
+		if t, err := time.Parse(time.RFC3339, *body.EndTime); err == nil {
+			params.EndTime = pgtype.Timestamptz{Time: t, Valid: true}
+		}
+	}
+	slot, err := h.q.UpdateEnquiryActivity(r.Context(), params)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to update activity slot")
+		return
+	}
+	// Optionally notify the enquiree of the change.
+	if body.Message != nil && *body.Message != "" {
+		enquiry, err := h.q.GetEnquiry(r.Context(), slot.EnquiryID)
+		if err == nil {
+			msg := notify.Message{
+				Subject: "Update to your Belay enquiry",
+				Body:    fmt.Sprintf("Hi %s,\n\nThere's an update to your enquiry:\n\n%s\n\nIf you have any questions, just reply to this email.", enquiry.ContactName, *body.Message),
+			}
+			if err := h.email.Send(r.Context(), enquiry.ContactEmail, enquiry.ContactName, msg); err != nil {
+				slog.Error("failed to send slot update notification", "err", err)
+			}
+		}
+	}
+	writeJSON(w, http.StatusOK, slot)
+}
+
+func (h *Handler) DeleteEnquiryActivitySlot(w http.ResponseWriter, r *http.Request) {
+	slotID, err := uuid.Parse(chi.URLParam(r, "slot_id"))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid slot id")
+		return
+	}
+	if err := h.q.DeleteEnquiryActivity(r.Context(), slotID); err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to delete activity slot")
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
