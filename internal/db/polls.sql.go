@@ -118,24 +118,25 @@ func (q *Queries) ExpirePolls(ctx context.Context) ([]AvailabilityPoll, error) {
 }
 
 const getPollByID = `-- name: GetPollByID :one
-SELECT ap.id, ap.enquiry_id, ap.instructor_id, ap.token, ap.channel, ap.sent_at, ap.expires_at, ap.status, ap.created_at, i.name AS instructor_name, i.email AS instructor_email
+SELECT ap.id, ap.enquiry_id, ap.instructor_id, ap.token, ap.channel, ap.sent_at, ap.expires_at, ap.status, ap.created_at, i.name AS instructor_name, i.email AS instructor_email, i.telegram_chat_id AS instructor_telegram_chat_id
 FROM availability_polls ap
 JOIN instructors i ON i.id = ap.instructor_id
 WHERE ap.id = $1
 `
 
 type GetPollByIDRow struct {
-	ID              uuid.UUID          `json:"id"`
-	EnquiryID       uuid.UUID          `json:"enquiry_id"`
-	InstructorID    uuid.UUID          `json:"instructor_id"`
-	Token           uuid.UUID          `json:"token"`
-	Channel         string             `json:"channel"`
-	SentAt          pgtype.Timestamptz `json:"sent_at"`
-	ExpiresAt       pgtype.Timestamptz `json:"expires_at"`
-	Status          string             `json:"status"`
-	CreatedAt       pgtype.Timestamptz `json:"created_at"`
-	InstructorName  string             `json:"instructor_name"`
-	InstructorEmail string             `json:"instructor_email"`
+	ID                       uuid.UUID          `json:"id"`
+	EnquiryID                uuid.UUID          `json:"enquiry_id"`
+	InstructorID             uuid.UUID          `json:"instructor_id"`
+	Token                    uuid.UUID          `json:"token"`
+	Channel                  string             `json:"channel"`
+	SentAt                   pgtype.Timestamptz `json:"sent_at"`
+	ExpiresAt                pgtype.Timestamptz `json:"expires_at"`
+	Status                   string             `json:"status"`
+	CreatedAt                pgtype.Timestamptz `json:"created_at"`
+	InstructorName           string             `json:"instructor_name"`
+	InstructorEmail          string             `json:"instructor_email"`
+	InstructorTelegramChatID *string            `json:"instructor_telegram_chat_id"`
 }
 
 func (q *Queries) GetPollByID(ctx context.Context, id uuid.UUID) (GetPollByIDRow, error) {
@@ -153,29 +154,31 @@ func (q *Queries) GetPollByID(ctx context.Context, id uuid.UUID) (GetPollByIDRow
 		&i.CreatedAt,
 		&i.InstructorName,
 		&i.InstructorEmail,
+		&i.InstructorTelegramChatID,
 	)
 	return i, err
 }
 
 const getPollByToken = `-- name: GetPollByToken :one
-SELECT ap.id, ap.enquiry_id, ap.instructor_id, ap.token, ap.channel, ap.sent_at, ap.expires_at, ap.status, ap.created_at, i.name AS instructor_name, i.email AS instructor_email
+SELECT ap.id, ap.enquiry_id, ap.instructor_id, ap.token, ap.channel, ap.sent_at, ap.expires_at, ap.status, ap.created_at, i.name AS instructor_name, i.email AS instructor_email, i.telegram_chat_id AS instructor_telegram_chat_id
 FROM availability_polls ap
 JOIN instructors i ON i.id = ap.instructor_id
 WHERE ap.token = $1
 `
 
 type GetPollByTokenRow struct {
-	ID              uuid.UUID          `json:"id"`
-	EnquiryID       uuid.UUID          `json:"enquiry_id"`
-	InstructorID    uuid.UUID          `json:"instructor_id"`
-	Token           uuid.UUID          `json:"token"`
-	Channel         string             `json:"channel"`
-	SentAt          pgtype.Timestamptz `json:"sent_at"`
-	ExpiresAt       pgtype.Timestamptz `json:"expires_at"`
-	Status          string             `json:"status"`
-	CreatedAt       pgtype.Timestamptz `json:"created_at"`
-	InstructorName  string             `json:"instructor_name"`
-	InstructorEmail string             `json:"instructor_email"`
+	ID                       uuid.UUID          `json:"id"`
+	EnquiryID                uuid.UUID          `json:"enquiry_id"`
+	InstructorID             uuid.UUID          `json:"instructor_id"`
+	Token                    uuid.UUID          `json:"token"`
+	Channel                  string             `json:"channel"`
+	SentAt                   pgtype.Timestamptz `json:"sent_at"`
+	ExpiresAt                pgtype.Timestamptz `json:"expires_at"`
+	Status                   string             `json:"status"`
+	CreatedAt                pgtype.Timestamptz `json:"created_at"`
+	InstructorName           string             `json:"instructor_name"`
+	InstructorEmail          string             `json:"instructor_email"`
+	InstructorTelegramChatID *string            `json:"instructor_telegram_chat_id"`
 }
 
 func (q *Queries) GetPollByToken(ctx context.Context, token uuid.UUID) (GetPollByTokenRow, error) {
@@ -193,6 +196,7 @@ func (q *Queries) GetPollByToken(ctx context.Context, token uuid.UUID) (GetPollB
 		&i.CreatedAt,
 		&i.InstructorName,
 		&i.InstructorEmail,
+		&i.InstructorTelegramChatID,
 	)
 	return i, err
 }
@@ -250,7 +254,8 @@ func (q *Queries) GetPollsByEnquiry(ctx context.Context, enquiryID uuid.UUID) ([
 }
 
 const getPollsExpiringWithin = `-- name: GetPollsExpiringWithin :many
-SELECT ap.id, ap.enquiry_id, ap.instructor_id, ap.token, ap.channel, ap.sent_at, ap.expires_at, ap.status, ap.created_at, i.name AS instructor_name, i.email AS instructor_email
+SELECT ap.id, ap.enquiry_id, ap.instructor_id, ap.token, ap.channel, ap.sent_at, ap.expires_at, ap.status, ap.created_at, i.name AS instructor_name, i.email AS instructor_email,
+       i.notification_channel, i.telegram_chat_id
 FROM availability_polls ap
 JOIN instructors i ON i.id = ap.instructor_id
 WHERE ap.status = 'sent'
@@ -258,17 +263,19 @@ WHERE ap.status = 'sent'
 `
 
 type GetPollsExpiringWithinRow struct {
-	ID              uuid.UUID          `json:"id"`
-	EnquiryID       uuid.UUID          `json:"enquiry_id"`
-	InstructorID    uuid.UUID          `json:"instructor_id"`
-	Token           uuid.UUID          `json:"token"`
-	Channel         string             `json:"channel"`
-	SentAt          pgtype.Timestamptz `json:"sent_at"`
-	ExpiresAt       pgtype.Timestamptz `json:"expires_at"`
-	Status          string             `json:"status"`
-	CreatedAt       pgtype.Timestamptz `json:"created_at"`
-	InstructorName  string             `json:"instructor_name"`
-	InstructorEmail string             `json:"instructor_email"`
+	ID                  uuid.UUID          `json:"id"`
+	EnquiryID           uuid.UUID          `json:"enquiry_id"`
+	InstructorID        uuid.UUID          `json:"instructor_id"`
+	Token               uuid.UUID          `json:"token"`
+	Channel             string             `json:"channel"`
+	SentAt              pgtype.Timestamptz `json:"sent_at"`
+	ExpiresAt           pgtype.Timestamptz `json:"expires_at"`
+	Status              string             `json:"status"`
+	CreatedAt           pgtype.Timestamptz `json:"created_at"`
+	InstructorName      string             `json:"instructor_name"`
+	InstructorEmail     string             `json:"instructor_email"`
+	NotificationChannel string             `json:"notification_channel"`
+	TelegramChatID      *string            `json:"telegram_chat_id"`
 }
 
 func (q *Queries) GetPollsExpiringWithin(ctx context.Context, dollar_1 pgtype.Interval) ([]GetPollsExpiringWithinRow, error) {
@@ -292,6 +299,8 @@ func (q *Queries) GetPollsExpiringWithin(ctx context.Context, dollar_1 pgtype.In
 			&i.CreatedAt,
 			&i.InstructorName,
 			&i.InstructorEmail,
+			&i.NotificationChannel,
+			&i.TelegramChatID,
 		); err != nil {
 			return nil, err
 		}

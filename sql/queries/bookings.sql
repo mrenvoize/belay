@@ -14,6 +14,9 @@ INSERT INTO booking_assignments (booking_id, enquiry_activity_id, instructor_id,
 VALUES ($1, $2, $3, $4)
 RETURNING *;
 
+-- name: UpdateAssignment :one
+UPDATE booking_assignments SET role = $2 WHERE id = $1 RETURNING *;
+
 -- name: RemoveAssignment :exec
 DELETE FROM booking_assignments WHERE id = $1;
 

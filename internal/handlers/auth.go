@@ -48,7 +48,7 @@ func (h *Handler) RequestMagicLink(w http.ResponseWriter, r *http.Request) {
 					verifyURL,
 				),
 			}
-			if err := h.email.Send(r.Context(), body.Email, "", msg); err != nil {
+			if err := h.notifier.Send(r.Context(), "email", body.Email, "", msg); err != nil {
 				slog.ErrorContext(r.Context(), "failed to send magic link email", "err", err, "email", body.Email)
 			}
 		}

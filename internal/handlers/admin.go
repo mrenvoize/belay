@@ -566,7 +566,7 @@ func (h *Handler) UpdateEnquiryActivitySlot(w http.ResponseWriter, r *http.Reque
 				Subject: "Update to your Belay enquiry",
 				Body:    fmt.Sprintf("Hi %s,\n\nThere's an update to your enquiry:\n\n%s\n\nIf you have any questions, just reply to this email.", enquiry.ContactName, *body.Message),
 			}
-			if err := h.email.Send(r.Context(), enquiry.ContactEmail, enquiry.ContactName, msg); err != nil {
+			if err := h.notifier.Send(r.Context(), "email", enquiry.ContactEmail, enquiry.ContactName, msg); err != nil {
 				slog.Error("failed to send slot update notification", "err", err)
 			}
 		}
@@ -582,6 +582,89 @@ func (h *Handler) DeleteEnquiryActivitySlot(w http.ResponseWriter, r *http.Reque
 	}
 	if err := h.q.DeleteEnquiryActivity(r.Context(), slotID); err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to delete activity slot")
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// --- Booking assignments (admin) ---
+
+func (h *Handler) AddBookingAssignment(w http.ResponseWriter, r *http.Request) {
+	enquiryID, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid enquiry id")
+		return
+	}
+	booking, err := h.q.GetBookingByEnquiry(r.Context(), enquiryID)
+	if err != nil {
+		writeError(w, http.StatusNotFound, "booking not found for this enquiry")
+		return
+	}
+	var body struct {
+		EnquiryActivityID string `json:"enquiry_activity_id"`
+		InstructorID      string `json:"instructor_id"`
+		Role              string `json:"role"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil ||
+		body.EnquiryActivityID == "" || body.InstructorID == "" || body.Role == "" {
+		writeError(w, http.StatusBadRequest, "enquiry_activity_id, instructor_id and role are required")
+		return
+	}
+	slotID, err := uuid.Parse(body.EnquiryActivityID)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid enquiry_activity_id")
+		return
+	}
+	instrID, err := uuid.Parse(body.InstructorID)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid instructor_id")
+		return
+	}
+	assignment, err := h.q.AddAssignment(r.Context(), db.AddAssignmentParams{
+		BookingID:         booking.ID,
+		EnquiryActivityID: slotID,
+		InstructorID:      instrID,
+		Role:              body.Role,
+	})
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to add assignment")
+		return
+	}
+	writeJSON(w, http.StatusCreated, assignment)
+}
+
+func (h *Handler) UpdateBookingAssignment(w http.ResponseWriter, r *http.Request) {
+	assignmentID, err := uuid.Parse(chi.URLParam(r, "assignment_id"))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid assignment id")
+		return
+	}
+	var body struct {
+		Role string `json:"role"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.Role == "" {
+		writeError(w, http.StatusBadRequest, "role is required")
+		return
+	}
+	assignment, err := h.q.UpdateAssignment(r.Context(), db.UpdateAssignmentParams{
+		ID:   assignmentID,
+		Role: body.Role,
+	})
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to update assignment")
+		return
+	}
+	writeJSON(w, http.StatusOK, assignment)
+}
+
+func (h *Handler) RemoveBookingAssignment(w http.ResponseWriter, r *http.Request) {
+	assignmentID, err := uuid.Parse(chi.URLParam(r, "assignment_id"))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid assignment id")
+		return
+	}
+	if err := h.q.RemoveAssignment(r.Context(), assignmentID); err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to remove assignment")
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)

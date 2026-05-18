@@ -18,16 +18,29 @@ import (
 )
 
 type Handler struct {
-	q     *db.Queries
-	cfg   *config.Config
-	email *notify.EmailNotifier
+	q        *db.Queries
+	cfg      *config.Config
+	notifier *notify.Dispatcher
+}
+
+func newDispatcher(cfg *config.Config) *notify.Dispatcher {
+	emailNotifier := notify.NewEmailNotifier(cfg.SMTPHost, cfg.SMTPPort, cfg.SMTPUser, cfg.SMTPPass, cfg.SMTPFrom)
+	notifiers := []notify.Notifier{emailNotifier}
+	if cfg.TelegramToken != "" {
+		if tg, err := notify.NewTelegramNotifier(cfg.TelegramToken); err == nil {
+			notifiers = append(notifiers, tg)
+		} else {
+			slog.Error("telegram notifier init failed", "err", err)
+		}
+	}
+	return notify.NewDispatcher(notifiers...)
 }
 
 func NewRouter(pool *pgxpool.Pool, cfg *config.Config) http.Handler {
 	h := &Handler{
-		q:     db.New(pool),
-		cfg:   cfg,
-		email: notify.NewEmailNotifier(cfg.SMTPHost, cfg.SMTPPort, cfg.SMTPUser, cfg.SMTPPass, cfg.SMTPFrom),
+		q:        db.New(pool),
+		cfg:      cfg,
+		notifier: newDispatcher(cfg),
 	}
 
 	r := chi.NewRouter()
@@ -82,6 +95,10 @@ func NewRouter(pool *pgxpool.Pool, cfg *config.Config) http.Handler {
 		r.Post("/admin/enquiries/{id}/activities", h.AddEnquiryActivitySlot)
 		r.Put("/admin/enquiries/{id}/activities/{slot_id}", h.UpdateEnquiryActivitySlot)
 		r.Delete("/admin/enquiries/{id}/activities/{slot_id}", h.DeleteEnquiryActivitySlot)
+
+		r.Post("/admin/enquiries/{id}/assignments", h.AddBookingAssignment)
+		r.Put("/admin/enquiries/{id}/assignments/{assignment_id}", h.UpdateBookingAssignment)
+		r.Delete("/admin/enquiries/{id}/assignments/{assignment_id}", h.RemoveBookingAssignment)
 	})
 
 	// Instructor-only routes
@@ -114,10 +131,19 @@ func isSecure(baseURL string) bool {
 	return strings.HasPrefix(baseURL, "https://")
 }
 
+// instrContact returns the (channel, contactID) pair to use when notifying an instructor.
+// For Telegram it returns the chat ID string; for email it returns the email address.
+func instrContact(channel, email string, telegramChatID *string) (string, string) {
+	if channel == "telegram" && telegramChatID != nil && *telegramChatID != "" {
+		return "telegram", *telegramChatID
+	}
+	return "email", email
+}
+
 // StartBackgroundJobs launches poll expiry and reminder goroutines. Call once from main.
 func StartBackgroundJobs(ctx context.Context, pool *pgxpool.Pool, cfg *config.Config) {
 	q := db.New(pool)
-	email := notify.NewEmailNotifier(cfg.SMTPHost, cfg.SMTPPort, cfg.SMTPUser, cfg.SMTPPass, cfg.SMTPFrom)
+	dispatcher := newDispatcher(cfg)
 
 	// Expire overdue polls every 15 minutes.
 	go func() {
@@ -173,7 +199,8 @@ func StartBackgroundJobs(ctx context.Context, pool *pgxpool.Pool, cfg *config.Co
 							p.InstructorName, pollURL,
 						),
 					}
-					if err := email.Send(ctx, p.InstructorEmail, p.InstructorName, msg); err != nil {
+					contact, contactID := instrContact(p.NotificationChannel, p.InstructorEmail, p.TelegramChatID)
+					if err := dispatcher.Send(ctx, contact, contactID, p.InstructorName, msg); err != nil {
 						slog.Error("reminder send", "instructor_id", p.InstructorID, "err", err)
 					}
 				}

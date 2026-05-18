@@ -390,3 +390,25 @@ func (q *Queries) RemoveDualSupervision(ctx context.Context, id uuid.UUID) error
 	_, err := q.db.Exec(ctx, removeDualSupervision, id)
 	return err
 }
+
+const updateAssignment = `-- name: UpdateAssignment :one
+UPDATE booking_assignments SET role = $2 WHERE id = $1 RETURNING id, booking_id, enquiry_activity_id, instructor_id, role
+`
+
+type UpdateAssignmentParams struct {
+	ID   uuid.UUID `json:"id"`
+	Role string    `json:"role"`
+}
+
+func (q *Queries) UpdateAssignment(ctx context.Context, arg UpdateAssignmentParams) (BookingAssignment, error) {
+	row := q.db.QueryRow(ctx, updateAssignment, arg.ID, arg.Role)
+	var i BookingAssignment
+	err := row.Scan(
+		&i.ID,
+		&i.BookingID,
+		&i.EnquiryActivityID,
+		&i.InstructorID,
+		&i.Role,
+	)
+	return i, err
+}

@@ -80,7 +80,8 @@ func (h *Handler) runCanvass(ctx context.Context, enquiry db.Enquiry) error {
 				enquiry.ParticipantCount, pollURL,
 			),
 		}
-		if err := h.email.Send(ctx, instr.Email, instr.Name, msg); err != nil {
+		contact, contactID := instrContact(instr.NotificationChannel, instr.Email, instr.TelegramChatID)
+		if err := h.notifier.Send(ctx, contact, contactID, instr.Name, msg); err != nil {
 			slog.Error("failed to send poll notification", "instructor_id", instr.ID, "err", err)
 		}
 	}
@@ -188,7 +189,7 @@ func (h *Handler) CreateEnquiry(w http.ResponseWriter, r *http.Request) {
 			enquiry.RequestedDate.Time.Format("Monday, 2 January 2006"), timeStr,
 		),
 	}
-	if err := h.email.Send(r.Context(), body.ContactEmail, body.ContactName, confirmMsg); err != nil {
+	if err := h.notifier.Send(r.Context(), "email", body.ContactEmail, body.ContactName, confirmMsg); err != nil {
 		slog.ErrorContext(r.Context(), "failed to send enquiry confirmation email", "err", err)
 	}
 
@@ -352,8 +353,9 @@ func (h *Handler) ChasePoll(w http.ResponseWriter, r *http.Request) {
 			enquiry.ParticipantCount, pollURL,
 		),
 	}
-	if err := h.email.Send(r.Context(), poll.InstructorEmail, poll.InstructorName, msg); err != nil {
-		writeError(w, http.StatusInternalServerError, "failed to send chase email")
+	contact, contactID := instrContact(poll.Channel, poll.InstructorEmail, poll.InstructorTelegramChatID)
+	if err := h.notifier.Send(r.Context(), contact, contactID, poll.InstructorName, msg); err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to send chase message")
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]string{"message": "chase email sent"})
@@ -365,7 +367,7 @@ func (h *Handler) ConfirmEnquiry(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid id")
 		return
 	}
-	_, err = h.q.GetEnquiry(r.Context(), id)
+	enquiry, err := h.q.GetEnquiry(r.Context(), id)
 	if err != nil {
 		writeError(w, http.StatusNotFound, "enquiry not found")
 		return
@@ -388,6 +390,23 @@ func (h *Handler) ConfirmEnquiry(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "failed to update enquiry status")
 		return
 	}
+
+	// Notify the enquiree that their booking is confirmed.
+	dateStr := enquiry.RequestedDate.Time.Format("Monday, 2 January 2006")
+	if enquiry.PreferredTime != nil && *enquiry.PreferredTime != "" {
+		dateStr += " at " + *enquiry.PreferredTime
+	}
+	confirmMsg := notify.Message{
+		Subject: "Your booking is confirmed — Belay",
+		Body: fmt.Sprintf(
+			"Hi %s,\n\nGreat news! Your booking for %s on %s has been confirmed.\n\nWe look forward to seeing you. If you have any questions, please reply to this email.",
+			enquiry.ContactName, enquiry.GroupName, dateStr,
+		),
+	}
+	if err := h.notifier.Send(r.Context(), "email", enquiry.ContactEmail, enquiry.ContactName, confirmMsg); err != nil {
+		slog.ErrorContext(r.Context(), "failed to send booking confirmation email", "err", err)
+	}
+
 	writeJSON(w, http.StatusOK, updated)
 }
 

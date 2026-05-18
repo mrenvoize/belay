@@ -14,9 +14,19 @@ const allActivities = ref([])
 const addingSlot = ref(false)
 const newSlot = ref({ activity_id: '', participant_count: 0 })
 const slotSaving = ref(false)
-const editingSlot = ref(null)  // slot id being edited
+const editingSlot = ref(null)
 const editSlot = ref({})
 const editMessage = ref('')
+
+// Assignment management
+const allInstructors = ref([])
+const addingAssignment = ref(false)
+const newAssignment = ref({ enquiry_activity_id: '', instructor_id: '', role: 'lead' })
+const assignmentSaving = ref(false)
+const editingAssignment = ref(null)
+const editAssignmentRole = ref('')
+
+const ROLES = ['lead', 'assistant', 'dual_supervisor']
 
 async function loadEnquiry() {
   const { data } = await client.get(`/admin/enquiries/${route.params.id}`)
@@ -28,11 +38,13 @@ async function loadEnquiry() {
 
 onMounted(async () => {
   try {
-    const [, activitiesRes] = await Promise.all([
+    const [, activitiesRes, instructorsRes] = await Promise.all([
       loadEnquiry(),
       client.get('/admin/activities'),
+      client.get('/admin/instructors'),
     ])
     allActivities.value = activitiesRes.data ?? []
+    allInstructors.value = instructorsRes.data ?? []
   } catch {
     error.value = 'Failed to load enquiry.'
   } finally {
@@ -126,6 +138,41 @@ async function chasePoll(pollId) {
   } finally {
     chasingPoll.value = null
   }
+}
+
+async function addAssignment() {
+  if (!newAssignment.value.enquiry_activity_id || !newAssignment.value.instructor_id) return
+  assignmentSaving.value = true
+  try {
+    await client.post(`/admin/enquiries/${route.params.id}/assignments`, newAssignment.value)
+    await loadEnquiry()
+    newAssignment.value = { enquiry_activity_id: '', instructor_id: '', role: 'lead' }
+    addingAssignment.value = false
+  } finally {
+    assignmentSaving.value = false
+  }
+}
+
+function startEditAssignment(a) {
+  editingAssignment.value = a.id
+  editAssignmentRole.value = a.role
+}
+
+async function saveEditAssignment(assignmentId) {
+  assignmentSaving.value = true
+  try {
+    await client.put(`/admin/enquiries/${route.params.id}/assignments/${assignmentId}`, { role: editAssignmentRole.value })
+    await loadEnquiry()
+    editingAssignment.value = null
+  } finally {
+    assignmentSaving.value = false
+  }
+}
+
+async function removeAssignment(assignmentId) {
+  if (!window.confirm('Remove this assignment?')) return
+  await client.delete(`/admin/enquiries/${route.params.id}/assignments/${assignmentId}`)
+  await loadEnquiry()
 }
 
 const slotName = computed(() => {
@@ -347,24 +394,97 @@ const pollStatusColour = {
           </section>
 
           <!-- Booking assignments (confirmed enquiries) -->
-          <section v-if="enquiry.assignments?.length" class="bg-white border border-gray-200 rounded-lg p-5">
-            <h2 class="text-sm font-semibold text-gray-900 mb-3">Assigned instructors</h2>
-            <table class="w-full text-sm">
+          <section v-if="enquiry.status === 'confirmed'" class="bg-white border border-gray-200 rounded-lg p-5">
+            <div class="flex items-center justify-between mb-3">
+              <h2 class="text-sm font-semibold text-gray-900">Assigned instructors</h2>
+              <button
+                v-if="!addingAssignment"
+                class="text-xs text-blue-600 hover:text-blue-800"
+                @click="addingAssignment = true"
+              >
+                + Add
+              </button>
+            </div>
+
+            <table v-if="enquiry.assignments?.length" class="w-full text-sm mb-3">
               <thead>
                 <tr class="text-left text-xs text-gray-400 border-b border-gray-100">
                   <th class="pb-2 font-normal">Instructor</th>
                   <th class="pb-2 font-normal">Activity slot</th>
                   <th class="pb-2 font-normal">Role</th>
+                  <th class="pb-2 font-normal"></th>
                 </tr>
               </thead>
               <tbody class="divide-y divide-gray-50">
                 <tr v-for="a in enquiry.assignments" :key="a.id">
                   <td class="py-2 text-gray-900">{{ a.instructor_name }}</td>
                   <td class="py-2 text-gray-500 text-xs">{{ slotName[a.enquiry_activity_id] ?? '—' }}</td>
-                  <td class="py-2 text-gray-600 capitalize">{{ a.role }}</td>
+                  <td class="py-2">
+                    <span v-if="editingAssignment !== a.id" class="text-gray-600 capitalize">{{ a.role.replace('_', ' ') }}</span>
+                    <select v-else v-model="editAssignmentRole"
+                      class="px-2 py-1 border border-gray-300 rounded text-sm focus:outline-none focus:ring-2 focus:ring-gray-900">
+                      <option v-for="r in ROLES" :key="r" :value="r">{{ r.replace('_', ' ') }}</option>
+                    </select>
+                  </td>
+                  <td class="py-2 text-right whitespace-nowrap">
+                    <template v-if="editingAssignment !== a.id">
+                      <button class="text-xs text-blue-600 hover:text-blue-800 mr-3" @click="startEditAssignment(a)">Edit</button>
+                      <button class="text-xs text-red-500 hover:text-red-700" @click="removeAssignment(a.id)">Remove</button>
+                    </template>
+                    <template v-else>
+                      <button :disabled="assignmentSaving"
+                        class="text-xs text-green-600 hover:text-green-800 mr-3 disabled:opacity-50"
+                        @click="saveEditAssignment(a.id)">
+                        {{ assignmentSaving ? 'Saving…' : 'Save' }}
+                      </button>
+                      <button class="text-xs text-gray-500 hover:text-gray-900" @click="editingAssignment = null">Cancel</button>
+                    </template>
+                  </td>
                 </tr>
               </tbody>
             </table>
+            <p v-else-if="!addingAssignment" class="text-sm text-gray-400 mb-3">No instructors assigned yet.</p>
+
+            <!-- Add assignment form -->
+            <div v-if="addingAssignment" class="border border-dashed border-gray-300 rounded-lg p-3 space-y-3 text-sm">
+              <p class="text-xs font-semibold text-gray-600 uppercase tracking-wide">New assignment</p>
+              <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                  <label class="block text-xs font-medium text-gray-600 mb-1">Activity slot</label>
+                  <select v-model="newAssignment.enquiry_activity_id"
+                    class="w-full px-3 py-1.5 border border-gray-300 rounded text-sm focus:outline-none focus:ring-2 focus:ring-gray-900">
+                    <option value="">Select…</option>
+                    <option v-for="slot in enquiry.activities" :key="slot.id" :value="slot.id">
+                      {{ slot.activity_name }}{{ slot.start_time ? ' · ' + slot.start_time.slice(0, 16).replace('T', ' ') : '' }}
+                    </option>
+                  </select>
+                </div>
+                <div>
+                  <label class="block text-xs font-medium text-gray-600 mb-1">Instructor</label>
+                  <select v-model="newAssignment.instructor_id"
+                    class="w-full px-3 py-1.5 border border-gray-300 rounded text-sm focus:outline-none focus:ring-2 focus:ring-gray-900">
+                    <option value="">Select…</option>
+                    <option v-for="i in allInstructors" :key="i.id" :value="i.id">{{ i.name }}</option>
+                  </select>
+                </div>
+                <div>
+                  <label class="block text-xs font-medium text-gray-600 mb-1">Role</label>
+                  <select v-model="newAssignment.role"
+                    class="w-full px-3 py-1.5 border border-gray-300 rounded text-sm focus:outline-none focus:ring-2 focus:ring-gray-900">
+                    <option v-for="r in ROLES" :key="r" :value="r">{{ r.replace('_', ' ') }}</option>
+                  </select>
+                </div>
+              </div>
+              <div class="flex gap-2">
+                <button
+                  :disabled="!newAssignment.enquiry_activity_id || !newAssignment.instructor_id || assignmentSaving"
+                  class="bg-gray-900 text-white text-xs font-medium px-3 py-1.5 rounded hover:bg-gray-800 disabled:opacity-50"
+                  @click="addAssignment">
+                  {{ assignmentSaving ? 'Saving…' : 'Add' }}
+                </button>
+                <button class="text-xs text-gray-500 hover:text-gray-900 py-1.5" @click="addingAssignment = false">Cancel</button>
+              </div>
+            </div>
           </section>
 
           <!-- Notes -->
