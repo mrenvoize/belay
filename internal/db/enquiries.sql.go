@@ -54,21 +54,25 @@ func (q *Queries) AddEnquiryActivity(ctx context.Context, arg AddEnquiryActivity
 const createEnquiry = `-- name: CreateEnquiry :one
 INSERT INTO enquiries (
     organisation_id, contact_name, contact_email, contact_phone,
-    group_name, participant_count, requested_date, notes
+    group_name, participant_count, requested_date, preferred_time,
+    date_flexible, activity_id, notes
 ) VALUES (
-    $1, $2, $3, $4, $5, $6, $7, $8
-) RETURNING id, organisation_id, contact_name, contact_email, contact_phone, group_name, participant_count, requested_date, notes, status, created_at, updated_at
+    $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11
+) RETURNING id, organisation_id, contact_name, contact_email, contact_phone, group_name, participant_count, requested_date, notes, status, created_at, updated_at, preferred_time, date_flexible, activity_id
 `
 
 type CreateEnquiryParams struct {
-	OrganisationID   uuid.UUID   `json:"organisation_id"`
-	ContactName      string      `json:"contact_name"`
-	ContactEmail     string      `json:"contact_email"`
-	ContactPhone     *string     `json:"contact_phone"`
-	GroupName        string      `json:"group_name"`
-	ParticipantCount int32       `json:"participant_count"`
-	RequestedDate    pgtype.Date `json:"requested_date"`
-	Notes            *string     `json:"notes"`
+	OrganisationID   uuid.UUID     `json:"organisation_id"`
+	ContactName      string        `json:"contact_name"`
+	ContactEmail     string        `json:"contact_email"`
+	ContactPhone     *string       `json:"contact_phone"`
+	GroupName        string        `json:"group_name"`
+	ParticipantCount int32         `json:"participant_count"`
+	RequestedDate    pgtype.Date   `json:"requested_date"`
+	PreferredTime    *string       `json:"preferred_time"`
+	DateFlexible     bool          `json:"date_flexible"`
+	ActivityID       uuid.NullUUID `json:"activity_id"`
+	Notes            *string       `json:"notes"`
 }
 
 func (q *Queries) CreateEnquiry(ctx context.Context, arg CreateEnquiryParams) (Enquiry, error) {
@@ -80,6 +84,9 @@ func (q *Queries) CreateEnquiry(ctx context.Context, arg CreateEnquiryParams) (E
 		arg.GroupName,
 		arg.ParticipantCount,
 		arg.RequestedDate,
+		arg.PreferredTime,
+		arg.DateFlexible,
+		arg.ActivityID,
 		arg.Notes,
 	)
 	var i Enquiry
@@ -96,12 +103,15 @@ func (q *Queries) CreateEnquiry(ctx context.Context, arg CreateEnquiryParams) (E
 		&i.Status,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.PreferredTime,
+		&i.DateFlexible,
+		&i.ActivityID,
 	)
 	return i, err
 }
 
 const getEnquiry = `-- name: GetEnquiry :one
-SELECT id, organisation_id, contact_name, contact_email, contact_phone, group_name, participant_count, requested_date, notes, status, created_at, updated_at FROM enquiries WHERE id = $1
+SELECT id, organisation_id, contact_name, contact_email, contact_phone, group_name, participant_count, requested_date, notes, status, created_at, updated_at, preferred_time, date_flexible, activity_id FROM enquiries WHERE id = $1
 `
 
 func (q *Queries) GetEnquiry(ctx context.Context, id uuid.UUID) (Enquiry, error) {
@@ -120,6 +130,9 @@ func (q *Queries) GetEnquiry(ctx context.Context, id uuid.UUID) (Enquiry, error)
 		&i.Status,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.PreferredTime,
+		&i.DateFlexible,
+		&i.ActivityID,
 	)
 	return i, err
 }
@@ -195,7 +208,7 @@ func (q *Queries) GetEnquiryActivity(ctx context.Context, id uuid.UUID) (Enquiry
 }
 
 const listEnquiries = `-- name: ListEnquiries :many
-SELECT id, organisation_id, contact_name, contact_email, contact_phone, group_name, participant_count, requested_date, notes, status, created_at, updated_at FROM enquiries
+SELECT id, organisation_id, contact_name, contact_email, contact_phone, group_name, participant_count, requested_date, notes, status, created_at, updated_at, preferred_time, date_flexible, activity_id FROM enquiries
 WHERE organisation_id = $1
   AND ($2::text = '' OR status = $2::text)
 ORDER BY created_at DESC
@@ -228,6 +241,9 @@ func (q *Queries) ListEnquiries(ctx context.Context, arg ListEnquiriesParams) ([
 			&i.Status,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.PreferredTime,
+			&i.DateFlexible,
+			&i.ActivityID,
 		); err != nil {
 			return nil, err
 		}
@@ -243,7 +259,7 @@ const updateEnquiryStatus = `-- name: UpdateEnquiryStatus :one
 UPDATE enquiries
 SET status = $2, updated_at = NOW()
 WHERE id = $1
-RETURNING id, organisation_id, contact_name, contact_email, contact_phone, group_name, participant_count, requested_date, notes, status, created_at, updated_at
+RETURNING id, organisation_id, contact_name, contact_email, contact_phone, group_name, participant_count, requested_date, notes, status, created_at, updated_at, preferred_time, date_flexible, activity_id
 `
 
 type UpdateEnquiryStatusParams struct {
@@ -267,6 +283,9 @@ func (q *Queries) UpdateEnquiryStatus(ctx context.Context, arg UpdateEnquiryStat
 		&i.Status,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.PreferredTime,
+		&i.DateFlexible,
+		&i.ActivityID,
 	)
 	return i, err
 }

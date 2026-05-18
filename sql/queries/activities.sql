@@ -9,6 +9,9 @@ SELECT * FROM activities WHERE id = $1;
 -- name: ListActivities :many
 SELECT * FROM activities WHERE organisation_id = $1 ORDER BY name;
 
+-- name: ListActivitiesPublic :many
+SELECT id, name, description FROM activities WHERE organisation_id = $1 ORDER BY name;
+
 -- name: UpdateActivity :one
 UPDATE activities
 SET name = $2,

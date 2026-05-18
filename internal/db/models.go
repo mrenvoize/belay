@@ -79,6 +79,9 @@ type Enquiry struct {
 	Status           string             `json:"status"`
 	CreatedAt        pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt        pgtype.Timestamptz `json:"updated_at"`
+	PreferredTime    *string            `json:"preferred_time"`
+	DateFlexible     bool               `json:"date_flexible"`
+	ActivityID       uuid.NullUUID      `json:"activity_id"`
 }
 
 type EnquiryActivity struct {

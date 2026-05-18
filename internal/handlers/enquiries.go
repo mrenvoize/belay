@@ -28,6 +28,9 @@ func (h *Handler) CreateEnquiry(w http.ResponseWriter, r *http.Request) {
 		GroupName        string  `json:"group_name"`
 		ParticipantCount int32   `json:"participant_count"`
 		RequestedDate    string  `json:"requested_date"`
+		PreferredTime    *string `json:"preferred_time"`
+		DateFlexible     bool    `json:"date_flexible"`
+		ActivityID       *string `json:"activity_id"`
 		Notes            *string `json:"notes"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil ||
@@ -40,6 +43,15 @@ func (h *Handler) CreateEnquiry(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid requested_date format (expected YYYY-MM-DD)")
 		return
 	}
+	var activityID uuid.NullUUID
+	if body.ActivityID != nil && *body.ActivityID != "" {
+		parsed, err := uuid.Parse(*body.ActivityID)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "invalid activity_id")
+			return
+		}
+		activityID = uuid.NullUUID{UUID: parsed, Valid: true}
+	}
 	enquiry, err := h.q.CreateEnquiry(r.Context(), db.CreateEnquiryParams{
 		OrganisationID:   orgID,
 		ContactName:      body.ContactName,
@@ -48,13 +60,60 @@ func (h *Handler) CreateEnquiry(w http.ResponseWriter, r *http.Request) {
 		GroupName:        body.GroupName,
 		ParticipantCount: body.ParticipantCount,
 		RequestedDate:    pgtype.Date{Time: t, Valid: true},
+		PreferredTime:    body.PreferredTime,
+		DateFlexible:     body.DateFlexible,
+		ActivityID:       activityID,
 		Notes:            body.Notes,
 	})
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to create enquiry")
 		return
 	}
+
+	// Send confirmation email to the requester.
+	activityName := "your chosen activity"
+	if activityID.Valid {
+		if activity, err := h.q.GetActivity(r.Context(), activityID.UUID); err == nil {
+			activityName = activity.Name
+		}
+	}
+	dateStr := enquiry.RequestedDate.Time.Format("Monday, 2 January 2006")
+	timeStr := ""
+	if enquiry.PreferredTime != nil && *enquiry.PreferredTime != "" {
+		timeStr = " at " + *enquiry.PreferredTime
+	}
+	confirmMsg := notify.Message{
+		Subject: "We've received your enquiry — Belay",
+		Body: fmt.Sprintf(
+			"Hi %s,\n\nThank you for your enquiry! We've received your request to book %s for %s on %s%s.\n\nWe'll now check instructor availability and get back to you as soon as we can.\n\nIf you have any questions in the meantime, just reply to this email.",
+			body.ContactName,
+			activityName,
+			body.GroupName,
+			dateStr,
+			timeStr,
+		),
+	}
+	if err := h.email.Send(r.Context(), body.ContactEmail, body.ContactName, confirmMsg); err != nil {
+		slog.ErrorContext(r.Context(), "failed to send enquiry confirmation email", "err", err, "email", body.ContactEmail)
+	}
+
 	writeJSON(w, http.StatusCreated, enquiry)
+}
+
+func (h *Handler) ListPublicActivities(w http.ResponseWriter, r *http.Request) {
+	orgID, ok := h.resolveOrgID(w, r)
+	if !ok {
+		return
+	}
+	activities, err := h.q.ListActivitiesPublic(r.Context(), orgID)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to list activities")
+		return
+	}
+	if activities == nil {
+		activities = []db.ListActivitiesPublicRow{}
+	}
+	writeJSON(w, http.StatusOK, activities)
 }
 
 // --- Admin ---

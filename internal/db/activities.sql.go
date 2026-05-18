@@ -102,6 +102,36 @@ func (q *Queries) ListActivities(ctx context.Context, organisationID uuid.UUID) 
 	return items, nil
 }
 
+const listActivitiesPublic = `-- name: ListActivitiesPublic :many
+SELECT id, name, description FROM activities WHERE organisation_id = $1 ORDER BY name
+`
+
+type ListActivitiesPublicRow struct {
+	ID          uuid.UUID `json:"id"`
+	Name        string    `json:"name"`
+	Description *string   `json:"description"`
+}
+
+func (q *Queries) ListActivitiesPublic(ctx context.Context, organisationID uuid.UUID) ([]ListActivitiesPublicRow, error) {
+	rows, err := q.db.Query(ctx, listActivitiesPublic, organisationID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListActivitiesPublicRow
+	for rows.Next() {
+		var i ListActivitiesPublicRow
+		if err := rows.Scan(&i.ID, &i.Name, &i.Description); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const updateActivity = `-- name: UpdateActivity :one
 UPDATE activities
 SET name = $2,

@@ -32,6 +32,7 @@ func NewRouter(pool *pgxpool.Pool, cfg *config.Config) http.Handler {
 	r.Post("/auth/magic-link", h.RequestMagicLink)
 	r.Get("/auth/verify/{token}", h.VerifyToken)
 	r.Post("/auth/logout", h.Logout)
+	r.Get("/activities", h.ListPublicActivities)
 	r.Post("/enquiries", h.CreateEnquiry)
 	r.Get("/poll/{token}", h.GetPoll)
 	r.Post("/poll/{token}", h.SubmitPoll)
