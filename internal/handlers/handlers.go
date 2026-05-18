@@ -106,6 +106,8 @@ func NewRouter(pool *pgxpool.Pool, cfg *config.Config) http.Handler {
 		r.Use(h.RequireSession, h.RequireInstructor)
 		r.Get("/instructor/me", h.InstructorMe)
 		r.Put("/instructor/me", h.UpdateInstructorMe)
+		r.Post("/instructor/me/telegram/connect", h.TelegramConnect)
+		r.Get("/instructor/me/telegram/status", h.TelegramStatus)
 		r.Get("/instructor/qualifications", h.InstructorQualifications)
 		r.Get("/instructor/activities", h.InstructorActivities)
 		r.Get("/instructor/bookings", h.InstructorBookings)
@@ -154,6 +156,9 @@ func StartBackgroundJobs(ctx context.Context, pool *pgxpool.Pool, cfg *config.Co
 			case <-ctx.Done():
 				return
 			case <-ticker.C:
+				if err := q.CleanExpiredTelegramTokens(ctx); err != nil {
+					slog.Error("clean telegram tokens", "err", err)
+				}
 				expired, err := q.ExpirePolls(ctx)
 				if err != nil {
 					slog.Error("expire polls", "err", err)
@@ -207,4 +212,37 @@ func StartBackgroundJobs(ctx context.Context, pool *pgxpool.Pool, cfg *config.Co
 			}
 		}
 	}()
+
+	if cfg.TelegramToken != "" && cfg.TelegramBotName != "" {
+		go startTelegramBot(ctx, q, cfg)
+	}
+}
+
+func startTelegramBot(ctx context.Context, q *db.Queries, cfg *config.Config) {
+	tg, err := notify.NewTelegramNotifier(cfg.TelegramToken)
+	if err != nil {
+		slog.Error("telegram bot init", "err", err)
+		return
+	}
+	slog.Info("telegram bot started", "username", tg.BotName())
+	tg.StartLongPoll(ctx, func(chatID int64, token string) {
+		chatIDStr := fmt.Sprintf("%d", chatID)
+		instructorID, err := q.ConsumeTelegramConnectToken(ctx, token)
+		if err != nil {
+			_ = tg.Send(ctx, chatIDStr, "", notify.Message{
+				Body: "This link has expired or is invalid. Please request a new one from the Belay app.",
+			})
+			return
+		}
+		if err := q.SetInstructorTelegramChatID(ctx, db.SetInstructorTelegramChatIDParams{
+			ID:             instructorID,
+			TelegramChatID: &chatIDStr,
+		}); err != nil {
+			slog.Error("set telegram chat id", "err", err, "instructor_id", instructorID)
+			return
+		}
+		_ = tg.Send(ctx, chatIDStr, "", notify.Message{
+			Body: "Connected! You'll now receive Belay availability polls and notifications here.",
+		})
+	})
 }

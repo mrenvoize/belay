@@ -1,13 +1,17 @@
 package handlers
 
 import (
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"log/slog"
 	"net/http"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/martinrenvoize/belay/internal/calendar"
 	"github.com/martinrenvoize/belay/internal/db"
 )
@@ -49,7 +53,6 @@ func (h *Handler) UpdateInstructorMe(w http.ResponseWriter, r *http.Request) {
 	}
 	var body struct {
 		NotificationChannel string  `json:"notification_channel"`
-		TelegramChatID      *string `json:"telegram_chat_id"`
 		Phone               *string `json:"phone"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
@@ -64,7 +67,7 @@ func (h *Handler) UpdateInstructorMe(w http.ResponseWriter, r *http.Request) {
 		Name:                instr.Name,
 		Email:               instr.Email,
 		Phone:               body.Phone,
-		TelegramChatID:      body.TelegramChatID,
+		TelegramChatID:      instr.TelegramChatID,
 		NotificationChannel: body.NotificationChannel,
 	})
 	if err != nil {
@@ -72,6 +75,61 @@ func (h *Handler) UpdateInstructorMe(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, updated)
+}
+
+func (h *Handler) TelegramConnect(w http.ResponseWriter, r *http.Request) {
+	if h.cfg.TelegramBotName == "" {
+		writeError(w, http.StatusServiceUnavailable, "telegram not configured")
+		return
+	}
+	session := SessionFromContext(r.Context())
+	if !session.SubjectID.Valid {
+		writeError(w, http.StatusInternalServerError, "session missing subject")
+		return
+	}
+
+	tokenBytes := make([]byte, 16)
+	if _, err := rand.Read(tokenBytes); err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to generate token")
+		return
+	}
+	token := hex.EncodeToString(tokenBytes)
+
+	// Clear existing chat_id so status returns unverified while the instructor is connecting.
+	if err := h.q.SetInstructorTelegramChatID(r.Context(), db.SetInstructorTelegramChatIDParams{
+		ID:             session.SubjectID.UUID,
+		TelegramChatID: nil,
+	}); err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to reset telegram connection")
+		return
+	}
+
+	if err := h.q.CreateTelegramConnectToken(r.Context(), db.CreateTelegramConnectTokenParams{
+		Token:        token,
+		InstructorID: session.SubjectID.UUID,
+		ExpiresAt:    pgtype.Timestamptz{Time: time.Now().Add(15 * time.Minute), Valid: true},
+	}); err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to create connect token")
+		return
+	}
+
+	link := fmt.Sprintf("https://t.me/%s?start=%s", h.cfg.TelegramBotName, token)
+	writeJSON(w, http.StatusOK, map[string]string{"link": link})
+}
+
+func (h *Handler) TelegramStatus(w http.ResponseWriter, r *http.Request) {
+	session := SessionFromContext(r.Context())
+	if !session.SubjectID.Valid {
+		writeError(w, http.StatusInternalServerError, "session missing subject")
+		return
+	}
+	instr, err := h.q.GetInstructor(r.Context(), session.SubjectID.UUID)
+	if err != nil {
+		writeError(w, http.StatusNotFound, "instructor not found")
+		return
+	}
+	verified := instr.TelegramChatID != nil && *instr.TelegramChatID != ""
+	writeJSON(w, http.StatusOK, map[string]any{"verified": verified})
 }
 
 func (h *Handler) InstructorQualifications(w http.ResponseWriter, r *http.Request) {

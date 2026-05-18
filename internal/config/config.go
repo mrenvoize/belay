@@ -19,8 +19,9 @@ type Config struct {
 	SMTPUser      string
 	SMTPPass      string
 	SMTPFrom      string
-	TelegramToken string
-	SessionSecret string
+	TelegramToken   string
+	TelegramBotName string
+	SessionSecret   string
 }
 
 func Load() (*Config, error) {
@@ -34,8 +35,9 @@ func Load() (*Config, error) {
 		SMTPUser:      env("SMTP_USER", ""),
 		SMTPPass:      env("SMTP_PASS", ""),
 		SMTPFrom:      env("SMTP_FROM", "belay@example.com"),
-		TelegramToken: env("TELEGRAM_BOT_TOKEN", ""),
-		SessionSecret: env("SESSION_SECRET", ""),
+		TelegramToken:   env("TELEGRAM_BOT_TOKEN", ""),
+		TelegramBotName: env("TELEGRAM_BOT_NAME", ""),
+		SessionSecret:   env("SESSION_SECRET", ""),
 	}
 
 	if cfg.SessionSecret == "" {
