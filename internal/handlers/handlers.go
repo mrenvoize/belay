@@ -39,9 +39,23 @@ func NewRouter(pool *pgxpool.Pool, cfg *config.Config) http.Handler {
 		r.Get("/auth/me", h.Me)
 	})
 
-	// Admin-only routes (placeholder for future handlers)
+	// Admin-only routes
 	r.Group(func(r chi.Router) {
 		r.Use(h.RequireSession, h.RequireAdmin)
+
+		r.Get("/admin/sites", h.ListSites)
+		r.Post("/admin/sites", h.CreateSite)
+		r.Put("/admin/sites/{id}", h.UpdateSite)
+
+		r.Get("/admin/activities", h.ListActivities)
+		r.Post("/admin/activities", h.CreateActivity)
+		r.Put("/admin/activities/{id}", h.UpdateActivity)
+
+		r.Get("/admin/instructors", h.ListInstructors)
+		r.Post("/admin/instructors", h.CreateInstructor)
+		r.Get("/admin/instructors/{id}", h.GetInstructorDetail)
+		r.Put("/admin/instructors/{id}", h.UpdateInstructor)
+		r.Delete("/admin/instructors/{id}", h.DeactivateInstructor)
 	})
 
 	// Instructor-only routes (placeholder for future handlers)
