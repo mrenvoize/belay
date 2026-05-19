@@ -436,17 +436,21 @@ func (h *Handler) UpdateOrgSettings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body struct {
-		AutoCanvassing  bool    `json:"auto_canvassing"`
-		EnquiryFormInfo *string `json:"enquiry_form_info"`
+		AutoCanvassing      bool    `json:"auto_canvassing"`
+		EnquiryFormInfo     *string `json:"enquiry_form_info"`
+		NotifyOnStaffable   bool    `json:"notify_on_staffable"`
+		NotifyOnPollExpiry  bool    `json:"notify_on_poll_expiry"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid request body")
 		return
 	}
 	updated, err := h.q.UpdateOrganisationSettings(r.Context(), db.UpdateOrganisationSettingsParams{
-		ID:              org.ID,
-		AutoCanvassing:  body.AutoCanvassing,
-		EnquiryFormInfo: body.EnquiryFormInfo,
+		ID:                 org.ID,
+		AutoCanvassing:     body.AutoCanvassing,
+		EnquiryFormInfo:    body.EnquiryFormInfo,
+		NotifyOnStaffable:  body.NotifyOnStaffable,
+		NotifyOnPollExpiry: body.NotifyOnPollExpiry,
 	})
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to update settings")

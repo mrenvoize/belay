@@ -3,6 +3,7 @@ package handlers
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"time"
@@ -10,6 +11,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 	"github.com/martinrenvoize/belay/internal/db"
+	"github.com/martinrenvoize/belay/internal/notify"
 	"github.com/martinrenvoize/belay/internal/staffing"
 )
 
@@ -207,7 +209,20 @@ func (h *Handler) tryTransitionToStaffable(ctx context.Context, enquiryID uuid.U
 		Status: "staffable",
 	}); err != nil {
 		slog.Error("failed to transition enquiry to staffable", "enquiry_id", enquiryID, "err", err)
+		return
 	}
+	org, err := h.q.GetFirstOrganisation(ctx)
+	if err != nil || !org.NotifyOnStaffable {
+		return
+	}
+	adminURL := fmt.Sprintf("%s/admin/enquiries/%s", h.cfg.BaseURL, enquiryID)
+	h.notifyCoordinators(ctx, notify.Message{
+		Subject: fmt.Sprintf("Enquiry staffable: %s on %s", enquiry.GroupName, enquiry.RequestedDate.Time.Format("2 Jan 2006")),
+		Body: fmt.Sprintf(
+			"Good news — the enquiry from %s (%s on %s) now has enough instructor coverage to confirm.\n\nReview and confirm here:\n%s",
+			enquiry.GroupName, enquiry.GroupName, enquiry.RequestedDate.Time.Format("2 Jan 2006"), adminURL,
+		),
+	})
 }
 
 func (h *Handler) SubmitPoll(w http.ResponseWriter, r *http.Request) {

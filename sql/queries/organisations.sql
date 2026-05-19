@@ -14,7 +14,9 @@ SELECT * FROM organisations ORDER BY created_at LIMIT 1;
 
 -- name: UpdateOrganisationSettings :one
 UPDATE organisations
-SET auto_canvassing   = $2,
-    enquiry_form_info = $3
+SET auto_canvassing        = $2,
+    enquiry_form_info      = $3,
+    notify_on_staffable    = $4,
+    notify_on_poll_expiry  = $5
 WHERE id = $1
 RETURNING *;

@@ -138,6 +138,15 @@ func isSecure(baseURL string) bool {
 	return strings.HasPrefix(baseURL, "https://")
 }
 
+// notifyCoordinators sends msg to every configured admin email address.
+func (h *Handler) notifyCoordinators(ctx context.Context, msg notify.Message) {
+	for _, email := range h.cfg.AdminEmails {
+		if err := h.notifier.Send(ctx, "email", email, "", msg); err != nil {
+			slog.Error("coordinator notification failed", "email", email, "err", err)
+		}
+	}
+}
+
 // instrContact returns the (channel, contactID) pair to use when notifying an instructor.
 // For Telegram it returns the chat ID string; for email it returns the email address.
 func instrContact(channel, email string, telegramChatID *string) (string, string) {
@@ -169,7 +178,8 @@ func StartBackgroundJobs(ctx context.Context, pool *pgxpool.Pool, cfg *config.Co
 					slog.Error("expire polls", "err", err)
 					continue
 				}
-				// Re-check staffability for enquiries that lost polls.
+				// Notify coordinators for each enquiry still in canvassing after expiry.
+				org, orgErr := q.GetFirstOrganisation(ctx)
 				seen := map[string]bool{}
 				for _, p := range expired {
 					key := p.EnquiryID.String()
@@ -177,10 +187,27 @@ func StartBackgroundJobs(ctx context.Context, pool *pgxpool.Pool, cfg *config.Co
 						continue
 					}
 					seen[key] = true
-					// A poll expiry can only reduce availability, never increase it,
-					// so we only need to check if a staffable enquiry should drop back.
-					// For now we just log; manual admin review handles edge cases.
 					slog.Info("poll expired", "enquiry_id", p.EnquiryID, "instructor_id", p.InstructorID)
+					if orgErr != nil || !org.NotifyOnPollExpiry {
+						continue
+					}
+					enq, err := q.GetEnquiry(ctx, p.EnquiryID)
+					if err != nil || enq.Status != "canvassing" {
+						continue
+					}
+					adminURL := fmt.Sprintf("%s/admin/enquiries/%s", cfg.BaseURL, enq.ID)
+					msg := notify.Message{
+						Subject: fmt.Sprintf("Polls expired: %s on %s still needs instructors", enq.GroupName, enq.RequestedDate.Time.Format("2 Jan 2006")),
+						Body: fmt.Sprintf(
+							"One or more availability polls for %s (%s) have expired but the enquiry is not yet fully staffed.\n\nPlease review and consider chasing or re-canvassing:\n%s",
+							enq.GroupName, enq.RequestedDate.Time.Format("2 Jan 2006"), adminURL,
+						),
+					}
+					for _, email := range cfg.AdminEmails {
+						if err := dispatcher.Send(ctx, "email", email, "", msg); err != nil {
+							slog.Error("coordinator expiry notification failed", "email", email, "err", err)
+						}
+					}
 				}
 			}
 		}
