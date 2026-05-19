@@ -666,6 +666,36 @@ func (h *Handler) AddBookingAssignment(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Overlap check: ensure the instructor isn't already assigned to a
+	// temporally overlapping slot in this booking, unless they have a
+	// dual_supervisor record covering both slots.
+	if slot.StartTime.Valid && slot.EndTime.Valid {
+		existing, err := h.q.GetInstructorAssignmentsForBooking(r.Context(), db.GetInstructorAssignmentsForBookingParams{
+			BookingID:    booking.ID,
+			InstructorID: instrID,
+		})
+		if err == nil {
+			for _, ex := range existing {
+				if !ex.StartTime.Valid || !ex.EndTime.Valid {
+					continue
+				}
+				// Check temporal overlap.
+				if slot.StartTime.Time.Before(ex.EndTime.Time) && ex.StartTime.Time.Before(slot.EndTime.Time) {
+					// Overlap exists — check if covered by dual supervision.
+					_, dsErr := h.q.GetDualSupervisionForBookingInstructorSlot(r.Context(), db.GetDualSupervisionForBookingInstructorSlotParams{
+						BookingID:          booking.ID,
+						InstructorID:       instrID,
+						EnquiryActivityID1: slotID,
+					})
+					if dsErr != nil {
+						writeError(w, http.StatusConflict, "instructor already has an overlapping assignment in this booking; create a dual supervision record first")
+						return
+					}
+				}
+			}
+		}
+	}
+
 	assignment, err := h.q.AddAssignment(r.Context(), db.AddAssignmentParams{
 		BookingID:         booking.ID,
 		EnquiryActivityID: slotID,

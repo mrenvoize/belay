@@ -82,6 +82,15 @@ WHERE ap.instructor_id = $1
   AND ea.start_time IS NOT NULL
 ORDER BY ea.start_time;
 
+-- name: GetInstructorAssignmentsForBooking :many
+SELECT ba.enquiry_activity_id AS slot_id, ba.role,
+       ea.start_time, ea.end_time
+FROM booking_assignments ba
+JOIN enquiry_activities ea ON ea.id = ba.enquiry_activity_id
+WHERE ba.booking_id = $1
+  AND ba.instructor_id = $2
+  AND ea.start_time IS NOT NULL;
+
 -- name: GetInstructorAssignmentsWithDetails :many
 SELECT
   ba.id,

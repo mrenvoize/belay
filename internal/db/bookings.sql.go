@@ -281,6 +281,53 @@ func (q *Queries) GetDualSupervisionsByBooking(ctx context.Context, bookingID uu
 	return items, nil
 }
 
+const getInstructorAssignmentsForBooking = `-- name: GetInstructorAssignmentsForBooking :many
+SELECT ba.enquiry_activity_id AS slot_id, ba.role,
+       ea.start_time, ea.end_time
+FROM booking_assignments ba
+JOIN enquiry_activities ea ON ea.id = ba.enquiry_activity_id
+WHERE ba.booking_id = $1
+  AND ba.instructor_id = $2
+  AND ea.start_time IS NOT NULL
+`
+
+type GetInstructorAssignmentsForBookingParams struct {
+	BookingID    uuid.UUID `json:"booking_id"`
+	InstructorID uuid.UUID `json:"instructor_id"`
+}
+
+type GetInstructorAssignmentsForBookingRow struct {
+	SlotID    uuid.UUID          `json:"slot_id"`
+	Role      string             `json:"role"`
+	StartTime pgtype.Timestamptz `json:"start_time"`
+	EndTime   pgtype.Timestamptz `json:"end_time"`
+}
+
+func (q *Queries) GetInstructorAssignmentsForBooking(ctx context.Context, arg GetInstructorAssignmentsForBookingParams) ([]GetInstructorAssignmentsForBookingRow, error) {
+	rows, err := q.db.Query(ctx, getInstructorAssignmentsForBooking, arg.BookingID, arg.InstructorID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []GetInstructorAssignmentsForBookingRow
+	for rows.Next() {
+		var i GetInstructorAssignmentsForBookingRow
+		if err := rows.Scan(
+			&i.SlotID,
+			&i.Role,
+			&i.StartTime,
+			&i.EndTime,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const getInstructorAssignmentsWithDetails = `-- name: GetInstructorAssignmentsWithDetails :many
 SELECT
   ba.id,
