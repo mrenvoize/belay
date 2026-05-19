@@ -267,7 +267,7 @@ func (q *Queries) GetPollByToken(ctx context.Context, token uuid.UUID) (GetPollB
 }
 
 const getPollRespondentsForEnquiry = `-- name: GetPollRespondentsForEnquiry :many
-SELECT i.name AS instructor_name, ap.status AS poll_status,
+SELECT i.id AS instructor_id, i.name AS instructor_name, ap.status AS poll_status,
        ar.response AS response
 FROM availability_polls ap
 JOIN instructors i ON i.id = ap.instructor_id
@@ -277,9 +277,10 @@ ORDER BY i.name
 `
 
 type GetPollRespondentsForEnquiryRow struct {
-	InstructorName string  `json:"instructor_name"`
-	PollStatus     string  `json:"poll_status"`
-	Response       *string `json:"response"`
+	InstructorID   uuid.UUID `json:"instructor_id"`
+	InstructorName string    `json:"instructor_name"`
+	PollStatus     string    `json:"poll_status"`
+	Response       *string   `json:"response"`
 }
 
 func (q *Queries) GetPollRespondentsForEnquiry(ctx context.Context, enquiryID uuid.UUID) ([]GetPollRespondentsForEnquiryRow, error) {
@@ -291,7 +292,12 @@ func (q *Queries) GetPollRespondentsForEnquiry(ctx context.Context, enquiryID uu
 	var items []GetPollRespondentsForEnquiryRow
 	for rows.Next() {
 		var i GetPollRespondentsForEnquiryRow
-		if err := rows.Scan(&i.InstructorName, &i.PollStatus, &i.Response); err != nil {
+		if err := rows.Scan(
+			&i.InstructorID,
+			&i.InstructorName,
+			&i.PollStatus,
+			&i.Response,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

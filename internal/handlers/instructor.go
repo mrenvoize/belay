@@ -392,9 +392,12 @@ func (h *Handler) InstructorPolls(w http.ResponseWriter, r *http.Request) {
 	}
 	items := make([]pollWithRespondents, len(polls))
 	for i, p := range polls {
-		respondents, _ := h.q.GetPollRespondentsForEnquiry(r.Context(), p.EnquiryID)
-		if respondents == nil {
-			respondents = []db.GetPollRespondentsForEnquiryRow{}
+		allRespondents, _ := h.q.GetPollRespondentsForEnquiry(r.Context(), p.EnquiryID)
+		respondents := make([]db.GetPollRespondentsForEnquiryRow, 0, len(allRespondents))
+		for _, resp := range allRespondents {
+			if resp.InstructorID != session.SubjectID.UUID {
+				respondents = append(respondents, resp)
+			}
 		}
 		activities, _ := h.q.GetEnquiryActivities(r.Context(), p.EnquiryID)
 		slots := make([]pollSlot, 0, len(activities))

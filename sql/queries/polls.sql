@@ -69,7 +69,7 @@ WHERE ap.instructor_id = $1
 ORDER BY ap.expires_at;
 
 -- name: GetPollRespondentsForEnquiry :many
-SELECT i.name AS instructor_name, ap.status AS poll_status,
+SELECT i.id AS instructor_id, i.name AS instructor_name, ap.status AS poll_status,
        ar.response AS response
 FROM availability_polls ap
 JOIN instructors i ON i.id = ap.instructor_id
