@@ -248,6 +248,7 @@ function formatTime(isoStr) {
                   {{ poll.requested_date }}
                   <span v-if="poll.preferred_time"> at {{ poll.preferred_time }}</span>
                 </p>
+                <p class="text-xs text-gray-400 mt-0.5">{{ poll.participant_count }} participants</p>
               </div>
               <div class="text-right text-xs text-gray-400 shrink-0">
                 Expires {{ new Date(poll.expires_at).toLocaleDateString() }}
@@ -261,8 +262,13 @@ function formatTime(isoStr) {
                 class="flex items-center gap-2 text-sm text-gray-700"
               >
                 <span class="font-medium">{{ slot.activity_name }}</span>
+                <span
+                  v-if="slot.qualification_level"
+                  class="text-xs font-medium px-1.5 py-0.5 rounded bg-blue-100 text-blue-700 capitalize"
+                >{{ slot.qualification_level }}</span>
+                <span v-if="slot.site_name" class="text-xs text-gray-500">· {{ slot.site_name }}</span>
                 <span v-if="slot.start_time" class="text-xs text-gray-500">
-                  {{ formatTime(slot.start_time) }}<template v-if="slot.end_time">–{{ formatTime(slot.end_time) }}</template>
+                  · {{ formatTime(slot.start_time) }}<template v-if="slot.end_time">–{{ formatTime(slot.end_time) }}</template>
                 </span>
               </li>
             </ul>

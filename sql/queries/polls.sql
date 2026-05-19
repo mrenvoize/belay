@@ -57,7 +57,7 @@ WHERE ap.enquiry_id = $1;
 UPDATE availability_polls SET channel = $2 WHERE id = $1 RETURNING *;
 
 -- name: GetActivePollsForInstructor :many
-SELECT ap.*, e.group_name, e.requested_date, e.preferred_time,
+SELECT ap.*, e.group_name, e.requested_date, e.preferred_time, e.participant_count,
        ar.response AS current_response,
        ar.willing_to_dual_supervise AS current_dual_supervise
 FROM availability_polls ap

@@ -381,15 +381,25 @@ func (h *Handler) InstructorPolls(w http.ResponseWriter, r *http.Request) {
 	}
 
 	type pollSlot struct {
-		ActivityName string  `json:"activity_name"`
-		StartTime    *string `json:"start_time"`
-		EndTime      *string `json:"end_time"`
+		ActivityName       string  `json:"activity_name"`
+		SiteName           *string `json:"site_name"`
+		ParticipantCount   int32   `json:"participant_count"`
+		QualificationLevel *string `json:"qualification_level"`
+		StartTime          *string `json:"start_time"`
+		EndTime            *string `json:"end_time"`
 	}
 	type pollWithRespondents struct {
 		db.GetActivePollsForInstructorRow
-		Slots       []pollSlot                          `json:"slots"`
+		Slots       []pollSlot                           `json:"slots"`
 		Respondents []db.GetPollRespondentsForEnquiryRow `json:"respondents"`
 	}
+
+	qualRows, _ := h.q.GetQualificationsByInstructor(r.Context(), session.SubjectID.UUID)
+	qualByActivity := make(map[uuid.UUID]string, len(qualRows))
+	for _, q := range qualRows {
+		qualByActivity[q.ActivityID] = q.Level
+	}
+
 	items := make([]pollWithRespondents, len(polls))
 	for i, p := range polls {
 		allRespondents, _ := h.q.GetPollRespondentsForEnquiry(r.Context(), p.EnquiryID)
@@ -402,7 +412,14 @@ func (h *Handler) InstructorPolls(w http.ResponseWriter, r *http.Request) {
 		activities, _ := h.q.GetEnquiryActivities(r.Context(), p.EnquiryID)
 		slots := make([]pollSlot, 0, len(activities))
 		for _, ea := range activities {
-			slot := pollSlot{ActivityName: ea.ActivityName}
+			slot := pollSlot{
+				ActivityName:     ea.ActivityName,
+				SiteName:         ea.SiteName,
+				ParticipantCount: ea.ParticipantCount,
+			}
+			if level, ok := qualByActivity[ea.ActivityID]; ok {
+				slot.QualificationLevel = &level
+			}
 			if ea.StartTime.Valid {
 				t := ea.StartTime.Time.Format(time.RFC3339)
 				slot.StartTime = &t

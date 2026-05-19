@@ -118,7 +118,7 @@ func (q *Queries) ExpirePolls(ctx context.Context) ([]AvailabilityPoll, error) {
 }
 
 const getActivePollsForInstructor = `-- name: GetActivePollsForInstructor :many
-SELECT ap.id, ap.enquiry_id, ap.instructor_id, ap.token, ap.channel, ap.sent_at, ap.expires_at, ap.status, ap.created_at, e.group_name, e.requested_date, e.preferred_time,
+SELECT ap.id, ap.enquiry_id, ap.instructor_id, ap.token, ap.channel, ap.sent_at, ap.expires_at, ap.status, ap.created_at, e.group_name, e.requested_date, e.preferred_time, e.participant_count,
        ar.response AS current_response,
        ar.willing_to_dual_supervise AS current_dual_supervise
 FROM availability_polls ap
@@ -143,6 +143,7 @@ type GetActivePollsForInstructorRow struct {
 	GroupName            string             `json:"group_name"`
 	RequestedDate        pgtype.Date        `json:"requested_date"`
 	PreferredTime        *string            `json:"preferred_time"`
+	ParticipantCount     int32              `json:"participant_count"`
 	CurrentResponse      *string            `json:"current_response"`
 	CurrentDualSupervise *bool              `json:"current_dual_supervise"`
 }
@@ -169,6 +170,7 @@ func (q *Queries) GetActivePollsForInstructor(ctx context.Context, instructorID 
 			&i.GroupName,
 			&i.RequestedDate,
 			&i.PreferredTime,
+			&i.ParticipantCount,
 			&i.CurrentResponse,
 			&i.CurrentDualSupervise,
 		); err != nil {
