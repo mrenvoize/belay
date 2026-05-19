@@ -605,10 +605,11 @@ func (h *Handler) UpdateOrgSettings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body struct {
-		AutoCanvassing      bool    `json:"auto_canvassing"`
-		EnquiryFormInfo     *string `json:"enquiry_form_info"`
-		NotifyOnStaffable   bool    `json:"notify_on_staffable"`
-		NotifyOnPollExpiry  bool    `json:"notify_on_poll_expiry"`
+		AutoCanvassing     bool    `json:"auto_canvassing"`
+		EnquiryFormInfo    *string `json:"enquiry_form_info"`
+		NotifyOnStaffable  bool    `json:"notify_on_staffable"`
+		NotifyOnPollExpiry bool    `json:"notify_on_poll_expiry"`
+		TermsUrl           *string `json:"terms_url"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid request body")
@@ -620,6 +621,7 @@ func (h *Handler) UpdateOrgSettings(w http.ResponseWriter, r *http.Request) {
 		EnquiryFormInfo:    body.EnquiryFormInfo,
 		NotifyOnStaffable:  body.NotifyOnStaffable,
 		NotifyOnPollExpiry: body.NotifyOnPollExpiry,
+		TermsUrl:           body.TermsUrl,
 	})
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to update settings")
@@ -635,6 +637,7 @@ func (h *Handler) GetPublicSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"enquiry_form_info": org.EnquiryFormInfo,
+		"terms_url":         org.TermsUrl,
 	})
 }
 

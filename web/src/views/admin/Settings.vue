@@ -5,7 +5,7 @@ import client from '@/api/client.js'
 const loading = ref(true)
 const saving = ref(false)
 const saved = ref(false)
-const form = ref({ auto_canvassing: false, enquiry_form_info: '', notify_on_staffable: true, notify_on_poll_expiry: true })
+const form = ref({ auto_canvassing: false, enquiry_form_info: '', notify_on_staffable: true, notify_on_poll_expiry: true, terms_url: '' })
 
 onMounted(async () => {
   try {
@@ -14,6 +14,7 @@ onMounted(async () => {
     form.value.enquiry_form_info = data.enquiry_form_info ?? ''
     form.value.notify_on_staffable = data.notify_on_staffable ?? true
     form.value.notify_on_poll_expiry = data.notify_on_poll_expiry ?? true
+    form.value.terms_url = data.terms_url ?? ''
   } finally {
     loading.value = false
   }
@@ -28,6 +29,7 @@ async function save() {
       enquiry_form_info: form.value.enquiry_form_info || null,
       notify_on_staffable: form.value.notify_on_staffable,
       notify_on_poll_expiry: form.value.notify_on_poll_expiry,
+      terms_url: form.value.terms_url || null,
     })
     saved.value = true
     setTimeout(() => { saved.value = false }, 3000)
@@ -101,6 +103,21 @@ async function save() {
             </p>
           </div>
         </div>
+      </section>
+
+      <!-- Terms & conditions URL -->
+      <section class="space-y-3">
+        <h2 class="text-base font-semibold text-gray-900">Terms & conditions</h2>
+        <p class="text-sm text-gray-500">
+          If set, a link to your terms and conditions is shown on the public booking form with a required acceptance checkbox.
+          Leave blank to hide the checkbox.
+        </p>
+        <input
+          v-model="form.terms_url"
+          type="url"
+          placeholder="https://example.com/terms"
+          class="w-full px-3 py-2 border border-gray-300 rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-gray-900"
+        />
       </section>
 
       <!-- Enquiry form info block -->

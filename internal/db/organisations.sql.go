@@ -14,7 +14,7 @@ import (
 const createOrganisation = `-- name: CreateOrganisation :one
 INSERT INTO organisations (name, slug, timezone)
 VALUES ($1, $2, $3)
-RETURNING id, name, slug, timezone, created_at, auto_canvassing, enquiry_form_info, notify_on_staffable, notify_on_poll_expiry
+RETURNING id, name, slug, timezone, created_at, auto_canvassing, enquiry_form_info, notify_on_staffable, notify_on_poll_expiry, terms_url
 `
 
 type CreateOrganisationParams struct {
@@ -36,12 +36,13 @@ func (q *Queries) CreateOrganisation(ctx context.Context, arg CreateOrganisation
 		&i.EnquiryFormInfo,
 		&i.NotifyOnStaffable,
 		&i.NotifyOnPollExpiry,
+		&i.TermsUrl,
 	)
 	return i, err
 }
 
 const getFirstOrganisation = `-- name: GetFirstOrganisation :one
-SELECT id, name, slug, timezone, created_at, auto_canvassing, enquiry_form_info, notify_on_staffable, notify_on_poll_expiry FROM organisations ORDER BY created_at LIMIT 1
+SELECT id, name, slug, timezone, created_at, auto_canvassing, enquiry_form_info, notify_on_staffable, notify_on_poll_expiry, terms_url FROM organisations ORDER BY created_at LIMIT 1
 `
 
 func (q *Queries) GetFirstOrganisation(ctx context.Context) (Organisation, error) {
@@ -57,12 +58,13 @@ func (q *Queries) GetFirstOrganisation(ctx context.Context) (Organisation, error
 		&i.EnquiryFormInfo,
 		&i.NotifyOnStaffable,
 		&i.NotifyOnPollExpiry,
+		&i.TermsUrl,
 	)
 	return i, err
 }
 
 const getOrganisation = `-- name: GetOrganisation :one
-SELECT id, name, slug, timezone, created_at, auto_canvassing, enquiry_form_info, notify_on_staffable, notify_on_poll_expiry FROM organisations WHERE id = $1
+SELECT id, name, slug, timezone, created_at, auto_canvassing, enquiry_form_info, notify_on_staffable, notify_on_poll_expiry, terms_url FROM organisations WHERE id = $1
 `
 
 func (q *Queries) GetOrganisation(ctx context.Context, id uuid.UUID) (Organisation, error) {
@@ -78,12 +80,13 @@ func (q *Queries) GetOrganisation(ctx context.Context, id uuid.UUID) (Organisati
 		&i.EnquiryFormInfo,
 		&i.NotifyOnStaffable,
 		&i.NotifyOnPollExpiry,
+		&i.TermsUrl,
 	)
 	return i, err
 }
 
 const getOrganisationBySlug = `-- name: GetOrganisationBySlug :one
-SELECT id, name, slug, timezone, created_at, auto_canvassing, enquiry_form_info, notify_on_staffable, notify_on_poll_expiry FROM organisations WHERE slug = $1
+SELECT id, name, slug, timezone, created_at, auto_canvassing, enquiry_form_info, notify_on_staffable, notify_on_poll_expiry, terms_url FROM organisations WHERE slug = $1
 `
 
 func (q *Queries) GetOrganisationBySlug(ctx context.Context, slug string) (Organisation, error) {
@@ -99,6 +102,7 @@ func (q *Queries) GetOrganisationBySlug(ctx context.Context, slug string) (Organ
 		&i.EnquiryFormInfo,
 		&i.NotifyOnStaffable,
 		&i.NotifyOnPollExpiry,
+		&i.TermsUrl,
 	)
 	return i, err
 }
@@ -108,9 +112,10 @@ UPDATE organisations
 SET auto_canvassing        = $2,
     enquiry_form_info      = $3,
     notify_on_staffable    = $4,
-    notify_on_poll_expiry  = $5
+    notify_on_poll_expiry  = $5,
+    terms_url              = $6
 WHERE id = $1
-RETURNING id, name, slug, timezone, created_at, auto_canvassing, enquiry_form_info, notify_on_staffable, notify_on_poll_expiry
+RETURNING id, name, slug, timezone, created_at, auto_canvassing, enquiry_form_info, notify_on_staffable, notify_on_poll_expiry, terms_url
 `
 
 type UpdateOrganisationSettingsParams struct {
@@ -119,6 +124,7 @@ type UpdateOrganisationSettingsParams struct {
 	EnquiryFormInfo    *string   `json:"enquiry_form_info"`
 	NotifyOnStaffable  bool      `json:"notify_on_staffable"`
 	NotifyOnPollExpiry bool      `json:"notify_on_poll_expiry"`
+	TermsUrl           *string   `json:"terms_url"`
 }
 
 func (q *Queries) UpdateOrganisationSettings(ctx context.Context, arg UpdateOrganisationSettingsParams) (Organisation, error) {
@@ -128,6 +134,7 @@ func (q *Queries) UpdateOrganisationSettings(ctx context.Context, arg UpdateOrga
 		arg.EnquiryFormInfo,
 		arg.NotifyOnStaffable,
 		arg.NotifyOnPollExpiry,
+		arg.TermsUrl,
 	)
 	var i Organisation
 	err := row.Scan(
@@ -140,6 +147,7 @@ func (q *Queries) UpdateOrganisationSettings(ctx context.Context, arg UpdateOrga
 		&i.EnquiryFormInfo,
 		&i.NotifyOnStaffable,
 		&i.NotifyOnPollExpiry,
+		&i.TermsUrl,
 	)
 	return i, err
 }

@@ -17,6 +17,7 @@ UPDATE organisations
 SET auto_canvassing        = $2,
     enquiry_form_info      = $3,
     notify_on_staffable    = $4,
-    notify_on_poll_expiry  = $5
+    notify_on_poll_expiry  = $5,
+    terms_url              = $6
 WHERE id = $1
 RETURNING *;

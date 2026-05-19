@@ -96,6 +96,9 @@ type Enquiry struct {
 	DateFlexible     bool               `json:"date_flexible"`
 	Section          *string            `json:"section"`
 	SiteID           uuid.NullUUID      `json:"site_id"`
+	OrganisationType *string            `json:"organisation_type"`
+	EndDate          pgtype.Date        `json:"end_date"`
+	EndTime          *string            `json:"end_time"`
 }
 
 type EnquiryActivity struct {
@@ -160,6 +163,7 @@ type Organisation struct {
 	EnquiryFormInfo    *string            `json:"enquiry_form_info"`
 	NotifyOnStaffable  bool               `json:"notify_on_staffable"`
 	NotifyOnPollExpiry bool               `json:"notify_on_poll_expiry"`
+	TermsUrl           *string            `json:"terms_url"`
 }
 
 type Session struct {

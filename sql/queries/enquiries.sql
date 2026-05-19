@@ -2,9 +2,11 @@
 INSERT INTO enquiries (
     organisation_id, contact_name, contact_email, contact_phone,
     group_name, participant_count, requested_date, preferred_time,
-    date_flexible, notes, section, site_id
+    date_flexible, notes, section, site_id,
+    organisation_type, end_date, end_time
 ) VALUES (
-    $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12
+    $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12,
+    $13, $14, $15
 ) RETURNING *;
 
 -- name: GetEnquiry :one

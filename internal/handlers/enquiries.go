@@ -131,6 +131,9 @@ func (h *Handler) CreateEnquiry(w http.ResponseWriter, r *http.Request) {
 		Notes            *string  `json:"notes"`
 		Section          *string  `json:"section"`
 		SiteID           *string  `json:"site_id"`
+		OrganisationType *string  `json:"organisation_type"`
+		EndDate          *string  `json:"end_date"`
+		EndTime          *string  `json:"end_time"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil ||
 		body.ContactName == "" || body.ContactEmail == "" || body.GroupName == "" ||
@@ -154,6 +157,12 @@ func (h *Handler) CreateEnquiry(w http.ResponseWriter, r *http.Request) {
 			enquirySiteID = uuid.NullUUID{UUID: sid, Valid: true}
 		}
 	}
+	var endDate pgtype.Date
+	if body.EndDate != nil && *body.EndDate != "" {
+		if ed, err := time.Parse("2006-01-02", *body.EndDate); err == nil {
+			endDate = pgtype.Date{Time: ed, Valid: true}
+		}
+	}
 	enquiry, err := h.q.CreateEnquiry(r.Context(), db.CreateEnquiryParams{
 		OrganisationID:   org.ID,
 		ContactName:      body.ContactName,
@@ -167,6 +176,9 @@ func (h *Handler) CreateEnquiry(w http.ResponseWriter, r *http.Request) {
 		Notes:            body.Notes,
 		Section:          body.Section,
 		SiteID:           enquirySiteID,
+		OrganisationType: body.OrganisationType,
+		EndDate:          endDate,
+		EndTime:          body.EndTime,
 	})
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to create enquiry")
