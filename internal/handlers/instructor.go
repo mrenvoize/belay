@@ -15,6 +15,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/martinrenvoize/belay/internal/calendar"
 	"github.com/martinrenvoize/belay/internal/db"
+	"github.com/martinrenvoize/belay/internal/notify"
 )
 
 func (h *Handler) InstructorMe(w http.ResponseWriter, r *http.Request) {
@@ -63,6 +64,7 @@ func (h *Handler) UpdateInstructorMe(w http.ResponseWriter, r *http.Request) {
 	if body.NotificationChannel == "" {
 		body.NotificationChannel = instr.NotificationChannel
 	}
+	channelChanged := body.NotificationChannel != instr.NotificationChannel
 	updated, err := h.q.UpdateInstructor(r.Context(), db.UpdateInstructorParams{
 		ID:                  instr.ID,
 		Name:                instr.Name,
@@ -75,7 +77,50 @@ func (h *Handler) UpdateInstructorMe(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "failed to update profile")
 		return
 	}
+
+	// Re-send outstanding polls via the new channel.
+	if channelChanged {
+		go h.rechasePolls(context.Background(), updated)
+	}
+
 	writeJSON(w, http.StatusOK, updated)
+}
+
+func (h *Handler) rechasePolls(ctx context.Context, instr db.Instructor) {
+	polls, err := h.q.GetActivePollsForInstructor(ctx, instr.ID)
+	if err != nil || len(polls) == 0 {
+		return
+	}
+	newChannel, newContactID := instrContact(instr.NotificationChannel, instr.Email, instr.TelegramChatID)
+	for _, p := range polls {
+		if p.CurrentResponse != nil {
+			continue // already responded via old channel
+		}
+		if _, err := h.q.UpdatePollChannel(ctx, db.UpdatePollChannelParams{
+			ID:      p.ID,
+			Channel: newChannel,
+		}); err != nil {
+			slog.Error("update poll channel", "poll_id", p.ID, "err", err)
+			continue
+		}
+		enquiry, err := h.q.GetEnquiry(ctx, p.EnquiryID)
+		if err != nil {
+			continue
+		}
+		pollURL := fmt.Sprintf("%s/poll/%s", h.cfg.BaseURL, p.Token)
+		msg := notify.Message{
+			Subject: fmt.Sprintf("Availability request: %s on %s", enquiry.GroupName, enquiry.RequestedDate.Time.Format("2 Jan 2006")),
+			Body: fmt.Sprintf(
+				"Hi %s,\n\nWe've updated your notification preferences. Here is the outstanding availability request for %s on %s:\n\nParticipants: %d\n\nPlease respond here:\n%s",
+				instr.Name, enquiry.GroupName,
+				enquiry.RequestedDate.Time.Format("Monday, 2 January 2006"),
+				enquiry.ParticipantCount, pollURL,
+			),
+		}
+		if err := h.notifier.Send(ctx, newChannel, newContactID, instr.Name, msg); err != nil {
+			slog.Error("rechaase poll send", "poll_id", p.ID, "err", err)
+		}
+	}
 }
 
 func (h *Handler) TelegramConnect(w http.ResponseWriter, r *http.Request) {

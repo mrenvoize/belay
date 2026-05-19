@@ -53,6 +53,9 @@ JOIN availability_polls ap ON ap.id = ar.poll_id
 JOIN instructors i ON i.id = ap.instructor_id
 WHERE ap.enquiry_id = $1;
 
+-- name: UpdatePollChannel :one
+UPDATE availability_polls SET channel = $2 WHERE id = $1 RETURNING *;
+
 -- name: GetActivePollsForInstructor :many
 SELECT ap.*, e.group_name, e.requested_date, e.preferred_time,
        ar.response AS current_response,

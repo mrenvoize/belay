@@ -480,6 +480,32 @@ func (q *Queries) GetResponsesForEnquiry(ctx context.Context, enquiryID uuid.UUI
 	return items, nil
 }
 
+const updatePollChannel = `-- name: UpdatePollChannel :one
+UPDATE availability_polls SET channel = $2 WHERE id = $1 RETURNING id, enquiry_id, instructor_id, token, channel, sent_at, expires_at, status, created_at
+`
+
+type UpdatePollChannelParams struct {
+	ID      uuid.UUID `json:"id"`
+	Channel string    `json:"channel"`
+}
+
+func (q *Queries) UpdatePollChannel(ctx context.Context, arg UpdatePollChannelParams) (AvailabilityPoll, error) {
+	row := q.db.QueryRow(ctx, updatePollChannel, arg.ID, arg.Channel)
+	var i AvailabilityPoll
+	err := row.Scan(
+		&i.ID,
+		&i.EnquiryID,
+		&i.InstructorID,
+		&i.Token,
+		&i.Channel,
+		&i.SentAt,
+		&i.ExpiresAt,
+		&i.Status,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
 const updatePollSent = `-- name: UpdatePollSent :one
 UPDATE availability_polls
 SET status = 'sent', sent_at = NOW()
