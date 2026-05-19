@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
@@ -311,7 +312,23 @@ func (h *Handler) UpdateInstructorPollResponse(w http.ResponseWriter, r *http.Re
 
 	existing, err := h.q.GetResponseByPoll(r.Context(), pollID)
 	if err != nil {
-		writeError(w, http.StatusConflict, "no existing response to update; submit via poll link")
+		// No response yet — create one (first response via dashboard).
+		created, err := h.q.CreateResponse(r.Context(), db.CreateResponseParams{
+			PollID:                pollID,
+			Response:              body.Response,
+			WillingToDualSupervise: body.WillingToDualSupervise,
+			Notes:                 body.Notes,
+		})
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "failed to create response")
+			return
+		}
+		_, _ = h.q.UpdatePollStatus(r.Context(), db.UpdatePollStatusParams{
+			ID:     pollID,
+			Status: "responded",
+		})
+		go h.tryTransitionToStaffable(context.Background(), poll.EnquiryID)
+		writeJSON(w, http.StatusOK, created)
 		return
 	}
 	// Enforce no-downgrade-from-available rule.
@@ -330,5 +347,6 @@ func (h *Handler) UpdateInstructorPollResponse(w http.ResponseWriter, r *http.Re
 		writeError(w, http.StatusInternalServerError, "failed to update response")
 		return
 	}
+	go h.tryTransitionToStaffable(context.Background(), poll.EnquiryID)
 	writeJSON(w, http.StatusOK, updated)
 }
