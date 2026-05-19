@@ -130,13 +130,15 @@ type MagicLink struct {
 }
 
 type Organisation struct {
-	ID              uuid.UUID          `json:"id"`
-	Name            string             `json:"name"`
-	Slug            string             `json:"slug"`
-	Timezone        string             `json:"timezone"`
-	CreatedAt       pgtype.Timestamptz `json:"created_at"`
-	AutoCanvassing  bool               `json:"auto_canvassing"`
-	EnquiryFormInfo *string            `json:"enquiry_form_info"`
+	ID                 uuid.UUID          `json:"id"`
+	Name               string             `json:"name"`
+	Slug               string             `json:"slug"`
+	Timezone           string             `json:"timezone"`
+	CreatedAt          pgtype.Timestamptz `json:"created_at"`
+	AutoCanvassing     bool               `json:"auto_canvassing"`
+	EnquiryFormInfo    *string            `json:"enquiry_form_info"`
+	NotifyOnStaffable  bool               `json:"notify_on_staffable"`
+	NotifyOnPollExpiry bool               `json:"notify_on_poll_expiry"`
 }
 
 type Session struct {
