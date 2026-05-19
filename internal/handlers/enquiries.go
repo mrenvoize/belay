@@ -430,11 +430,15 @@ func (h *Handler) ConfirmEnquiry(w http.ResponseWriter, r *http.Request) {
 	if enquiry.PreferredTime != nil && *enquiry.PreferredTime != "" {
 		dateStr += " at " + *enquiry.PreferredTime
 	}
+	cancelContact := ""
+	if len(h.cfg.AdminEmails) > 0 {
+		cancelContact = fmt.Sprintf("\n\nNeed to cancel? Email us at %s quoting your group name: %s", h.cfg.AdminEmails[0], enquiry.GroupName)
+	}
 	confirmMsg := notify.Message{
 		Subject: "Your booking is confirmed — Belay",
 		Body: fmt.Sprintf(
-			"Hi %s,\n\nGreat news! Your booking for %s on %s has been confirmed.\n\nWe look forward to seeing you. If you have any questions, please reply to this email.",
-			enquiry.ContactName, enquiry.GroupName, dateStr,
+			"Hi %s,\n\nGreat news! Your booking for %s on %s has been confirmed.\n\nWe look forward to seeing you. If you have any questions, please reply to this email.%s",
+			enquiry.ContactName, enquiry.GroupName, dateStr, cancelContact,
 		),
 	}
 	if err := h.notifier.Send(r.Context(), "email", enquiry.ContactEmail, enquiry.ContactName, confirmMsg); err != nil {
@@ -521,6 +525,44 @@ func (h *Handler) DeclineEnquiry(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		writeError(w, http.StatusNotFound, "enquiry not found")
 		return
+	}
+	writeJSON(w, http.StatusOK, updated)
+}
+
+func (h *Handler) CancelEnquiry(w http.ResponseWriter, r *http.Request) {
+	id, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid id")
+		return
+	}
+	enquiry, err := h.q.GetEnquiry(r.Context(), id)
+	if err != nil {
+		writeError(w, http.StatusNotFound, "enquiry not found")
+		return
+	}
+	if enquiry.Status == "cancelled" {
+		writeError(w, http.StatusConflict, "enquiry is already cancelled")
+		return
+	}
+	updated, err := h.q.UpdateEnquiryStatus(r.Context(), db.UpdateEnquiryStatusParams{
+		ID:     id,
+		Status: "cancelled",
+	})
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to cancel enquiry")
+		return
+	}
+	// Notify the enquiree of the cancellation.
+	cancelMsg := notify.Message{
+		Subject: "Your booking has been cancelled — Belay",
+		Body: fmt.Sprintf(
+			"Hi %s,\n\nWe're sorry to let you know that your booking for %s on %s has been cancelled.\n\nIf you believe this is an error or would like to discuss alternative dates, please reply to this email.",
+			enquiry.ContactName, enquiry.GroupName,
+			enquiry.RequestedDate.Time.Format("Monday, 2 January 2006"),
+		),
+	}
+	if err := h.notifier.Send(r.Context(), "email", enquiry.ContactEmail, enquiry.ContactName, cancelMsg); err != nil {
+		slog.ErrorContext(r.Context(), "failed to send cancellation email", "err", err)
 	}
 	writeJSON(w, http.StatusOK, updated)
 }

@@ -129,6 +129,17 @@ async function decline() {
   }
 }
 
+async function cancelBooking() {
+  if (!window.confirm('Cancel this booking? The enquirer will be notified by email.')) return
+  actionLoading.value = true
+  try {
+    const { data } = await client.post(`/admin/enquiries/${route.params.id}/cancel`)
+    enquiry.value = data
+  } finally {
+    actionLoading.value = false
+  }
+}
+
 const chasingPoll = ref(null)
 
 async function chasePoll(pollId) {
@@ -524,6 +535,15 @@ const pollStatusColour = {
               @click="decline"
             >
               Decline enquiry
+            </button>
+
+            <button
+              v-if="enquiry.status === 'confirmed'"
+              :disabled="actionLoading"
+              class="w-full bg-white text-red-600 border border-red-200 text-sm font-medium py-2 rounded-md hover:bg-red-50 transition-colors disabled:opacity-50"
+              @click="cancelBooking"
+            >
+              Cancel booking
             </button>
 
             <p v-if="enquiry.status === 'canvassing'" class="text-xs text-gray-500">

@@ -91,6 +91,7 @@ func NewRouter(pool *pgxpool.Pool, cfg *config.Config) http.Handler {
 		r.Post("/admin/enquiries/{id}/canvass", h.CanvassEnquiry)
 		r.Post("/admin/enquiries/{id}/confirm", h.ConfirmEnquiry)
 		r.Post("/admin/enquiries/{id}/decline", h.DeclineEnquiry)
+		r.Post("/admin/enquiries/{id}/cancel", h.CancelEnquiry)
 		r.Post("/admin/enquiries/{id}/polls/{poll_id}/chase", h.ChasePoll)
 		r.Post("/admin/enquiries/{id}/activities", h.AddEnquiryActivitySlot)
 		r.Put("/admin/enquiries/{id}/activities/{slot_id}", h.UpdateEnquiryActivitySlot)
