@@ -24,6 +24,17 @@ func parseDateParam(s string) (pgtype.Date, error) {
 	return pgtype.Date{Time: t, Valid: true}, nil
 }
 
+// parseDatetimeField parses a datetime string in either RFC3339 or datetime-local
+// (YYYY-MM-DDTHH:MM) format, treating the local format as UTC.
+func parseDatetimeField(s string) (pgtype.Timestamptz, error) {
+	for _, layout := range []string{time.RFC3339, "2006-01-02T15:04"} {
+		if t, err := time.Parse(layout, s); err == nil {
+			return pgtype.Timestamptz{Time: t.UTC(), Valid: true}, nil
+		}
+	}
+	return pgtype.Timestamptz{}, fmt.Errorf("invalid datetime: %q", s)
+}
+
 // resolveOrg fetches the single organisation record, writing a 503 if none exists yet.
 func (h *Handler) resolveOrg(w http.ResponseWriter, r *http.Request) (db.Organisation, bool) {
 	org, err := h.q.GetFirstOrganisation(r.Context())
@@ -504,14 +515,18 @@ func (h *Handler) AddEnquiryActivitySlot(w http.ResponseWriter, r *http.Request)
 		}
 	}
 	if body.StartTime != nil {
-		if t, err := time.Parse(time.RFC3339, *body.StartTime); err == nil {
-			params.StartTime = pgtype.Timestamptz{Time: t, Valid: true}
+		if ts, err := parseDatetimeField(*body.StartTime); err == nil {
+			params.StartTime = ts
 		}
 	}
 	if body.EndTime != nil {
-		if t, err := time.Parse(time.RFC3339, *body.EndTime); err == nil {
-			params.EndTime = pgtype.Timestamptz{Time: t, Valid: true}
+		if ts, err := parseDatetimeField(*body.EndTime); err == nil {
+			params.EndTime = ts
 		}
+	}
+	if params.StartTime.Valid && params.EndTime.Valid && !params.EndTime.Time.After(params.StartTime.Time) {
+		writeError(w, http.StatusBadRequest, "end_time must be after start_time")
+		return
 	}
 	slot, err := h.q.AddEnquiryActivity(r.Context(), params)
 	if err != nil {
@@ -548,14 +563,18 @@ func (h *Handler) UpdateEnquiryActivitySlot(w http.ResponseWriter, r *http.Reque
 		}
 	}
 	if body.StartTime != nil {
-		if t, err := time.Parse(time.RFC3339, *body.StartTime); err == nil {
-			params.StartTime = pgtype.Timestamptz{Time: t, Valid: true}
+		if ts, err := parseDatetimeField(*body.StartTime); err == nil {
+			params.StartTime = ts
 		}
 	}
 	if body.EndTime != nil {
-		if t, err := time.Parse(time.RFC3339, *body.EndTime); err == nil {
-			params.EndTime = pgtype.Timestamptz{Time: t, Valid: true}
+		if ts, err := parseDatetimeField(*body.EndTime); err == nil {
+			params.EndTime = ts
 		}
+	}
+	if params.StartTime.Valid && params.EndTime.Valid && !params.EndTime.Time.After(params.StartTime.Time) {
+		writeError(w, http.StatusBadRequest, "end_time must be after start_time")
+		return
 	}
 	slot, err := h.q.UpdateEnquiryActivity(r.Context(), params)
 	if err != nil {

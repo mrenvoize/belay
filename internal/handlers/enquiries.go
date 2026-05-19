@@ -123,6 +123,7 @@ func (h *Handler) CreateEnquiry(w http.ResponseWriter, r *http.Request) {
 		DateFlexible     bool     `json:"date_flexible"`
 		ActivityIDs      []string `json:"activity_ids"`
 		Notes            *string  `json:"notes"`
+		Section          *string  `json:"section"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil ||
 		body.ContactName == "" || body.ContactEmail == "" || body.GroupName == "" ||
@@ -151,6 +152,7 @@ func (h *Handler) CreateEnquiry(w http.ResponseWriter, r *http.Request) {
 		PreferredTime:    &body.PreferredTime,
 		DateFlexible:     body.DateFlexible,
 		Notes:            body.Notes,
+		Section:          body.Section,
 	})
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to create enquiry")

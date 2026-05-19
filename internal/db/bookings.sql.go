@@ -512,6 +512,58 @@ func (q *Queries) GetInstructorTentativeSlots(ctx context.Context, instructorID 
 	return items, nil
 }
 
+const getPublicConfirmedBookings = `-- name: GetPublicConfirmedBookings :many
+SELECT
+  ea.id AS slot_id,
+  ea.start_time,
+  ea.end_time,
+  a.name AS activity_name,
+  COALESCE(s.name, '') AS site_name
+FROM enquiry_activities ea
+JOIN activities a ON a.id = ea.activity_id
+LEFT JOIN sites s ON s.id = ea.site_id
+JOIN enquiries e ON e.id = ea.enquiry_id
+JOIN bookings b ON b.enquiry_id = e.id
+WHERE ea.start_time IS NOT NULL
+  AND e.status = 'confirmed'
+  AND e.organisation_id = $1
+ORDER BY ea.start_time
+`
+
+type GetPublicConfirmedBookingsRow struct {
+	SlotID       uuid.UUID          `json:"slot_id"`
+	StartTime    pgtype.Timestamptz `json:"start_time"`
+	EndTime      pgtype.Timestamptz `json:"end_time"`
+	ActivityName string             `json:"activity_name"`
+	SiteName     string             `json:"site_name"`
+}
+
+func (q *Queries) GetPublicConfirmedBookings(ctx context.Context, organisationID uuid.UUID) ([]GetPublicConfirmedBookingsRow, error) {
+	rows, err := q.db.Query(ctx, getPublicConfirmedBookings, organisationID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []GetPublicConfirmedBookingsRow
+	for rows.Next() {
+		var i GetPublicConfirmedBookingsRow
+		if err := rows.Scan(
+			&i.SlotID,
+			&i.StartTime,
+			&i.EndTime,
+			&i.ActivityName,
+			&i.SiteName,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const removeAssignment = `-- name: RemoveAssignment :exec
 DELETE FROM booking_assignments WHERE id = $1
 `

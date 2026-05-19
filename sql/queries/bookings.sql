@@ -91,6 +91,23 @@ WHERE ba.booking_id = $1
   AND ba.instructor_id = $2
   AND ea.start_time IS NOT NULL;
 
+-- name: GetPublicConfirmedBookings :many
+SELECT
+  ea.id AS slot_id,
+  ea.start_time,
+  ea.end_time,
+  a.name AS activity_name,
+  COALESCE(s.name, '') AS site_name
+FROM enquiry_activities ea
+JOIN activities a ON a.id = ea.activity_id
+LEFT JOIN sites s ON s.id = ea.site_id
+JOIN enquiries e ON e.id = ea.enquiry_id
+JOIN bookings b ON b.enquiry_id = e.id
+WHERE ea.start_time IS NOT NULL
+  AND e.status = 'confirmed'
+  AND e.organisation_id = $1
+ORDER BY ea.start_time;
+
 -- name: GetInstructorAssignmentsWithDetails :many
 SELECT
   ba.id,

@@ -21,6 +21,39 @@ type BookingEvent struct {
 	Status           string // "CONFIRMED" or "TENTATIVE"
 }
 
+// PublicSlot is a single confirmed activity slot for the public iCal feed.
+type PublicSlot struct {
+	UID          string
+	ActivityName string
+	SiteName     string
+	StartTime    time.Time
+	EndTime      time.Time
+}
+
+// WritePublic renders a public iCal calendar showing activity + site + time only.
+func WritePublic(w io.Writer, calName string, slots []PublicSlot) error {
+	cal := ics.NewCalendar()
+	cal.SetMethod(ics.MethodPublish)
+	cal.SetProductId("-//Belay//Public Calendar//EN")
+	cal.SetXWRCalName(calName)
+	cal.SetXWRTimezone("UTC")
+
+	for _, s := range slots {
+		ev := cal.AddEvent(s.UID)
+		summary := s.ActivityName
+		if s.SiteName != "" {
+			summary = fmt.Sprintf("%s at %s", s.ActivityName, s.SiteName)
+		}
+		ev.SetSummary(summary)
+		ev.SetDtStampTime(time.Now().UTC())
+		ev.SetStartAt(s.StartTime.UTC())
+		ev.SetEndAt(s.EndTime.UTC())
+		ev.SetStatus(ics.ObjectStatusConfirmed)
+	}
+
+	return cal.SerializeTo(w)
+}
+
 // Write renders an iCal calendar containing the given events to w.
 func Write(w io.Writer, instructorName string, events []BookingEvent) error {
 	cal := ics.NewCalendar()

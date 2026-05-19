@@ -81,6 +81,7 @@ type Enquiry struct {
 	UpdatedAt        pgtype.Timestamptz `json:"updated_at"`
 	PreferredTime    *string            `json:"preferred_time"`
 	DateFlexible     bool               `json:"date_flexible"`
+	Section          *string            `json:"section"`
 }
 
 type EnquiryActivity struct {

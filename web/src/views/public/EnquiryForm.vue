@@ -8,11 +8,14 @@ const error = ref('')
 const activities = ref([])
 const formInfo = ref(null)
 
+const SECTIONS = ['Squirrels', 'Beavers', 'Cubs', 'Scouts', 'Explorers', 'Network', 'Other']
+
 const form = reactive({
   contact_name: '',
   contact_email: '',
   contact_phone: '',
   group_name: '',
+  section: '',
   participant_count: '',
   activity_ids: [],
   requested_date: '',
@@ -41,6 +44,7 @@ async function submit() {
     await client.post('/enquiries', {
       ...form,
       participant_count: Number(form.participant_count),
+      section: form.section || null,
     })
     submitted.value = true
   } catch {
@@ -130,16 +134,30 @@ async function submit() {
             />
           </div>
           <div>
-            <label for="participant_count" class="block text-sm font-medium text-gray-700 mb-1">Number of participants</label>
-            <input
-              id="participant_count"
-              v-model="form.participant_count"
-              type="number"
-              min="1"
-              required
+            <label for="section" class="block text-sm font-medium text-gray-700 mb-1">
+              Section <span class="text-gray-400">(optional)</span>
+            </label>
+            <select
+              id="section"
+              v-model="form.section"
               class="w-full px-3 py-2 border border-gray-300 rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-gray-900"
-            />
+            >
+              <option value="">Select…</option>
+              <option v-for="s in SECTIONS" :key="s" :value="s">{{ s }}</option>
+            </select>
           </div>
+        </div>
+
+        <div>
+          <label for="participant_count" class="block text-sm font-medium text-gray-700 mb-1">Number of participants</label>
+          <input
+            id="participant_count"
+            v-model="form.participant_count"
+            type="number"
+            min="1"
+            required
+            class="w-full px-3 py-2 border border-gray-300 rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-gray-900"
+          />
         </div>
       </fieldset>
 

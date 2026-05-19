@@ -55,6 +55,7 @@ func NewRouter(pool *pgxpool.Pool, cfg *config.Config) http.Handler {
 	r.Get("/poll/{token}", h.GetPoll)
 	r.Post("/poll/{token}", h.SubmitPoll)
 	r.Get("/ical/{token}", h.InstructorCalendar)
+	r.Get("/calendar/public.ics", h.PublicCalendar)
 
 	// Requires valid session
 	r.Group(func(r chi.Router) {

@@ -1,5 +1,5 @@
 <script setup>
-import { ref, onMounted, computed } from 'vue'
+import { ref, onMounted, computed, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import client from '@/api/client.js'
 
@@ -17,6 +17,17 @@ const slotSaving = ref(false)
 const editingSlot = ref(null)
 const editSlot = ref({})
 const editMessage = ref('')
+const editSlotError = ref('')
+
+// Auto-fill end time to start + 90 minutes when start changes and end is empty.
+watch(() => editSlot.value.start_time, (startStr) => {
+  if (!startStr || editSlot.value.end_time) return
+  const start = new Date(startStr)
+  if (isNaN(start.getTime())) return
+  const end = new Date(start.getTime() + 90 * 60 * 1000)
+  const pad = n => String(n).padStart(2, '0')
+  editSlot.value.end_time = `${end.getFullYear()}-${pad(end.getMonth() + 1)}-${pad(end.getDate())}T${pad(end.getHours())}:${pad(end.getMinutes())}`
+})
 
 // Assignment management
 const allInstructors = ref([])
@@ -77,6 +88,12 @@ function startEditSlot(slot) {
 }
 
 async function saveEditSlot(slotId) {
+  editSlotError.value = ''
+  if (editSlot.value.start_time && editSlot.value.end_time &&
+      editSlot.value.end_time <= editSlot.value.start_time) {
+    editSlotError.value = 'End time must be after start time.'
+    return
+  }
   slotSaving.value = true
   try {
     const payload = { ...editSlot.value }
@@ -233,6 +250,7 @@ const pollStatusColour = {
             <span v-if="enquiry.preferred_time"> at {{ enquiry.preferred_time }}</span>
             <span v-if="enquiry.date_flexible" class="ml-1 text-xs text-amber-600">(flexible)</span>
             · {{ enquiry.participant_count }} participants
+            <span v-if="enquiry.section" class="ml-1 text-xs font-medium text-gray-600">· {{ enquiry.section }}</span>
           </p>
         </div>
         <span :class="['text-sm font-medium px-3 py-1 rounded-full', statusColour[enquiry.status]]">
@@ -317,13 +335,14 @@ const pollStatusColour = {
                     <textarea v-model="editMessage" rows="2" placeholder="e.g. We've updated your session to start at 10:00…"
                       class="w-full px-3 py-1.5 border border-gray-300 rounded text-sm focus:outline-none focus:ring-2 focus:ring-gray-900 resize-none" />
                   </div>
+                  <p v-if="editSlotError" class="text-xs text-red-600">{{ editSlotError }}</p>
                   <div class="flex gap-2">
                     <button :disabled="slotSaving"
                       class="bg-gray-900 text-white text-xs font-medium px-3 py-1.5 rounded hover:bg-gray-800 disabled:opacity-50"
                       @click="saveEditSlot(slot.id)">
                       {{ slotSaving ? 'Saving…' : 'Save' }}
                     </button>
-                    <button class="text-xs text-gray-500 hover:text-gray-900 py-1.5" @click="editingSlot = null">Cancel</button>
+                    <button class="text-xs text-gray-500 hover:text-gray-900 py-1.5" @click="editingSlot = null; editSlotError = ''">Cancel</button>
                   </div>
                 </div>
               </div>
