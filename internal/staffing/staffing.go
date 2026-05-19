@@ -76,7 +76,7 @@ type ActivityRules struct {
 func DefaultQualRule(level QualLevel) QualRule {
 	switch level {
 	case LevelSupervising:
-		return QualRule{DirectStations: 1, MaxSupervisedTrainees: 0}
+		return QualRule{DirectStations: 1, MaxSupervisedTrainees: 1}
 	case LevelBasic:
 		return QualRule{DirectStations: 1, MaxSupervisedTrainees: 0}
 	default: // training

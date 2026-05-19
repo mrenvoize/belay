@@ -343,12 +343,18 @@ const getQualifiedInstructorsForActivityAtSite = `-- name: GetQualifiedInstructo
 SELECT DISTINCT i.id, i.organisation_id, i.name, i.email, i.phone, i.telegram_chat_id, i.notification_channel, i.active, i.created_at
 FROM instructors i
 JOIN instructor_qualifications iq ON iq.instructor_id = i.id
-JOIN instructor_activity_sites ias ON ias.instructor_id = i.id
-    AND ias.activity_id = iq.activity_id
-    AND ias.site_id = $3
 WHERE iq.activity_id = ANY($1::uuid[])
   AND i.active = true
   AND i.organisation_id = $2
+  AND (
+    iq.level = 'training'
+    OR EXISTS (
+      SELECT 1 FROM instructor_activity_sites ias
+      WHERE ias.instructor_id = i.id
+        AND ias.activity_id = iq.activity_id
+        AND ias.site_id = $3
+    )
+  )
 `
 
 type GetQualifiedInstructorsForActivityAtSiteParams struct {

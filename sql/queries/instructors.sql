@@ -85,12 +85,18 @@ ORDER BY a.name, s.name;
 SELECT DISTINCT i.*
 FROM instructors i
 JOIN instructor_qualifications iq ON iq.instructor_id = i.id
-JOIN instructor_activity_sites ias ON ias.instructor_id = i.id
-    AND ias.activity_id = iq.activity_id
-    AND ias.site_id = $3
 WHERE iq.activity_id = ANY($1::uuid[])
   AND i.active = true
-  AND i.organisation_id = $2;
+  AND i.organisation_id = $2
+  AND (
+    iq.level = 'training'
+    OR EXISTS (
+      SELECT 1 FROM instructor_activity_sites ias
+      WHERE ias.instructor_id = i.id
+        AND ias.activity_id = iq.activity_id
+        AND ias.site_id = $3
+    )
+  );
 
 -- name: GetQualificationsForEnquiryRespondents :many
 -- Returns qualifications for all instructors who responded 'available' to this enquiry.

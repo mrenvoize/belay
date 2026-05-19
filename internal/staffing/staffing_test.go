@@ -399,6 +399,16 @@ func TestCanCoverActivity(t *testing.T) {
 			want:  false,
 		},
 		{
+			name:       "default rules: supervising + training covers 1-station activity",
+			activityID: actZipLine,
+			availableQuals: []staffing.Qualification{
+				{InstructorID: instrAlice, ActivityID: actZipLine, Level: staffing.LevelSupervising},
+				{InstructorID: instrBob, ActivityID: actZipLine, Level: staffing.LevelTraining},
+			},
+			rules: staffing.ActivityRules{},
+			want:  true,
+		},
+		{
 			name:           "no instructors available",
 			activityID:     actAbseiling,
 			availableQuals: []staffing.Qualification{},
