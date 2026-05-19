@@ -217,21 +217,99 @@ func (h *Handler) InstructorActivities(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, activities)
 }
 
+type bookingSlot struct {
+	ActivityName string  `json:"activity_name"`
+	StartTime    *string `json:"start_time"`
+	EndTime      *string `json:"end_time"`
+	Role         string  `json:"role"`
+}
+
+type confirmedBookingResponse struct {
+	ID               uuid.UUID      `json:"id"`
+	GroupName        string         `json:"group_name"`
+	RequestedDate    string         `json:"requested_date"`
+	ParticipantCount int32          `json:"participant_count"`
+	Slots            []bookingSlot  `json:"slots"`
+	OtherInstructors []string       `json:"other_instructors"`
+}
+
 func (h *Handler) InstructorBookings(w http.ResponseWriter, r *http.Request) {
 	session := SessionFromContext(r.Context())
 	if !session.SubjectID.Valid {
 		writeError(w, http.StatusInternalServerError, "session missing subject")
 		return
 	}
-	bookings, err := h.q.GetInstructorConfirmedBookings(r.Context(), session.SubjectID.UUID)
+	assignments, err := h.q.GetInstructorAssignmentsWithDetails(r.Context(), session.SubjectID.UUID)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to fetch bookings")
 		return
 	}
-	if bookings == nil {
-		bookings = []db.GetInstructorConfirmedBookingsRow{}
+
+	// Group assignments by booking ID preserving order.
+	type bookingEntry struct {
+		resp  confirmedBookingResponse
+		index int
 	}
-	writeJSON(w, http.StatusOK, bookings)
+	seen := map[uuid.UUID]*bookingEntry{}
+	order := []uuid.UUID{}
+
+	for _, a := range assignments {
+		entry, exists := seen[a.BookingID]
+		if !exists {
+			dateStr := ""
+			if a.RequestedDate.Valid {
+				dateStr = a.RequestedDate.Time.Format("2006-01-02")
+			}
+			entry = &bookingEntry{
+				resp: confirmedBookingResponse{
+					ID:               a.BookingID,
+					GroupName:        a.GroupName,
+					RequestedDate:    dateStr,
+					ParticipantCount: int32(a.ParticipantCount),
+					Slots:            []bookingSlot{},
+					OtherInstructors: []string{},
+				},
+				index: len(order),
+			}
+			seen[a.BookingID] = entry
+			order = append(order, a.BookingID)
+		}
+		slot := bookingSlot{
+			ActivityName: a.ActivityName,
+			Role:         a.Role,
+		}
+		if a.StartTime.Valid {
+			t := a.StartTime.Time.Format(time.RFC3339)
+			slot.StartTime = &t
+		}
+		if a.EndTime.Valid {
+			t := a.EndTime.Time.Format(time.RFC3339)
+			slot.EndTime = &t
+		}
+		entry.resp.Slots = append(entry.resp.Slots, slot)
+	}
+
+	// Fetch other instructors for each booking.
+	ctx := r.Context()
+	for _, bookingID := range order {
+		allAssignments, err := h.q.GetAssignmentsByBooking(ctx, bookingID)
+		if err != nil {
+			continue
+		}
+		entry := seen[bookingID]
+		for _, ba := range allAssignments {
+			if ba.InstructorID != session.SubjectID.UUID {
+				entry.resp.OtherInstructors = append(entry.resp.OtherInstructors, ba.InstructorName)
+			}
+		}
+	}
+
+	result := make([]confirmedBookingResponse, len(order))
+	for _, bookingID := range order {
+		e := seen[bookingID]
+		result[e.index] = e.resp
+	}
+	writeJSON(w, http.StatusOK, result)
 }
 
 func (h *Handler) InstructorCalendar(w http.ResponseWriter, r *http.Request) {

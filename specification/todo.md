@@ -17,3 +17,4 @@
 - Also look at <https://stevenagescouting.org.uk/about/our-places/canyon/> for comparison of how the existing site looks
 - The current system has a public calendar: <https://teamup.com/ks2r9oo2m4kzmsw9fe?view=m&tz=Calendar%20default&showProfileAndInfo=0&showSidepanel=1&showViewHeader=1&showAgendaDetails=0&showDateControls=1&showDateRange=1>, we should replicate this somehow and it would be good to expose some level of this in the bookings form so enquiries can get feedback of double bookings early in the process
   - Public iCal feed of confirmed bookings (activity + site + time, no group names) available at GET /api/calendar/public.ics - DONE
+- Properly link sites to activities and instructors

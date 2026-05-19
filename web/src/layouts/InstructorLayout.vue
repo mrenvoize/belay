@@ -23,7 +23,6 @@ async function logout() {
         <nav class="hidden sm:flex items-center gap-4 md:gap-6 flex-wrap">
           <RouterLink :to="{ name: 'instructor-profile' }" class="text-sm text-gray-600 hover:text-gray-900" active-class="" exact-active-class="text-gray-900 font-medium">My Profile</RouterLink>
           <RouterLink :to="{ name: 'instructor-bookings' }" class="text-sm text-gray-600 hover:text-gray-900" active-class="text-gray-900 font-medium">My Bookings</RouterLink>
-          <RouterLink :to="{ name: 'instructor-polls' }" class="text-sm text-gray-600 hover:text-gray-900" active-class="text-gray-900 font-medium">Active Polls</RouterLink>
           <span class="text-gray-300 hidden md:inline">|</span>
           <span class="text-sm text-gray-500 hidden md:inline">{{ auth.user?.email }}</span>
           <button class="text-sm text-gray-500 hover:text-gray-900" @click="logout">Sign out</button>
@@ -44,7 +43,6 @@ async function logout() {
       <div v-if="menuOpen" class="sm:hidden border-t border-gray-100 px-4 py-3 space-y-2 bg-white">
         <RouterLink :to="{ name: 'instructor-profile' }" class="block text-sm py-1.5 text-gray-700 hover:text-gray-900" exact-active-class="font-medium text-gray-900" @click="menuOpen = false">My Profile</RouterLink>
         <RouterLink :to="{ name: 'instructor-bookings' }" class="block text-sm py-1.5 text-gray-700 hover:text-gray-900" active-class="font-medium text-gray-900" @click="menuOpen = false">My Bookings</RouterLink>
-        <RouterLink :to="{ name: 'instructor-polls' }" class="block text-sm py-1.5 text-gray-700 hover:text-gray-900" active-class="font-medium text-gray-900" @click="menuOpen = false">Active Polls</RouterLink>
         <div class="pt-2 border-t border-gray-100 flex items-center justify-between">
           <span class="text-xs text-gray-400">{{ auth.user?.email }}</span>
           <button class="text-sm text-gray-500 hover:text-gray-900" @click="logout">Sign out</button>

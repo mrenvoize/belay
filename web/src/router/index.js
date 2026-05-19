@@ -102,11 +102,6 @@ const router = createRouter({
           name: 'instructor-qualifications',
           component: () => import('@/views/instructor/MyQualifications.vue'),
         },
-        {
-          path: 'polls',
-          name: 'instructor-polls',
-          component: () => import('@/views/instructor/MyPolls.vue'),
-        },
       ],
     },
   ],
