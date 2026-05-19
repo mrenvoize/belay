@@ -11,6 +11,7 @@ const isEdit = computed(() => !!route.params.id)
 const loading = ref(false)
 const saving = ref(false)
 const error = ref('')
+const warning = ref('')
 
 const form = reactive({
   name: '',
@@ -76,14 +77,20 @@ async function reloadInstructor() {
 
 async function submit() {
   error.value = ''
+  warning.value = ''
   saving.value = true
   try {
     if (isEdit.value) {
       await client.put(`/admin/instructors/${route.params.id}`, form)
+      router.push({ name: 'admin-instructors' })
     } else {
-      await client.post('/admin/instructors', form)
+      const { data } = await client.post('/admin/instructors', form)
+      if (data?.warning) {
+        warning.value = data.warning
+      } else {
+        router.push({ name: 'admin-instructors' })
+      }
     }
-    router.push({ name: 'admin-instructors' })
   } catch (e) {
     error.value = e.response?.data?.error ?? 'Failed to save instructor.'
   } finally {
@@ -255,6 +262,7 @@ function levelLabel(level) {
           </p>
         </div>
 
+        <p v-if="warning" class="text-sm text-amber-700 bg-amber-50 border border-amber-200 rounded-md px-3 py-2">{{ warning }}</p>
         <p v-if="error" class="text-sm text-red-600">{{ error }}</p>
 
         <div class="flex gap-3 pt-2">

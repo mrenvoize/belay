@@ -359,7 +359,36 @@ func (h *Handler) CreateInstructor(w http.ResponseWriter, r *http.Request) {
 	}
 	// Provision a calendar token so the instructor can subscribe immediately.
 	_, _ = h.q.GetOrCreateCalendarToken(r.Context(), instructor.ID)
-	writeJSON(w, http.StatusCreated, instructor)
+
+	// Send a welcome email with a 7-day magic link so the instructor can log in at their convenience.
+	var warning string
+	welcomeLink, err := h.q.CreateMagicLink(r.Context(), db.CreateMagicLinkParams{
+		Email:     instructor.Email,
+		ExpiresAt: pgtype.Timestamptz{Time: time.Now().Add(7 * 24 * time.Hour), Valid: true},
+	})
+	if err != nil {
+		slog.ErrorContext(r.Context(), "failed to create welcome magic link", "err", err, "email", instructor.Email)
+		warning = "Instructor created, but the welcome email could not be sent."
+	} else {
+		verifyURL := fmt.Sprintf("%s/api/auth/verify/%s", h.cfg.BaseURL, welcomeLink.Token)
+		msg := notify.Message{
+			Subject: "Welcome to Belay",
+			Body: fmt.Sprintf(
+				"Hi %s,\n\nYou've been added as an instructor on Belay.\n\nClick the link below to sign in for the first time:\n\n%s\n\nThis link expires in 7 days. After that, you can always request a new sign-in link from the login page.\n\nYou'll be notified when you're needed to help staff upcoming activity days.",
+				instructor.Name, verifyURL,
+			),
+		}
+		if err := h.notifier.Send(r.Context(), "email", instructor.Email, instructor.Name, msg); err != nil {
+			slog.ErrorContext(r.Context(), "failed to send welcome email", "err", err, "email", instructor.Email)
+			warning = "Instructor created, but the welcome email could not be sent."
+		}
+	}
+
+	type createInstructorResponse struct {
+		db.Instructor
+		Warning string `json:"warning,omitempty"`
+	}
+	writeJSON(w, http.StatusCreated, createInstructorResponse{Instructor: instructor, Warning: warning})
 }
 
 func (h *Handler) GetInstructorDetail(w http.ResponseWriter, r *http.Request) {
