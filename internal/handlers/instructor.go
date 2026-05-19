@@ -380,8 +380,14 @@ func (h *Handler) InstructorPolls(w http.ResponseWriter, r *http.Request) {
 		polls = []db.GetActivePollsForInstructorRow{}
 	}
 
+	type pollSlot struct {
+		ActivityName string  `json:"activity_name"`
+		StartTime    *string `json:"start_time"`
+		EndTime      *string `json:"end_time"`
+	}
 	type pollWithRespondents struct {
 		db.GetActivePollsForInstructorRow
+		Slots       []pollSlot                          `json:"slots"`
 		Respondents []db.GetPollRespondentsForEnquiryRow `json:"respondents"`
 	}
 	items := make([]pollWithRespondents, len(polls))
@@ -390,8 +396,23 @@ func (h *Handler) InstructorPolls(w http.ResponseWriter, r *http.Request) {
 		if respondents == nil {
 			respondents = []db.GetPollRespondentsForEnquiryRow{}
 		}
+		activities, _ := h.q.GetEnquiryActivities(r.Context(), p.EnquiryID)
+		slots := make([]pollSlot, 0, len(activities))
+		for _, ea := range activities {
+			slot := pollSlot{ActivityName: ea.ActivityName}
+			if ea.StartTime.Valid {
+				t := ea.StartTime.Time.Format(time.RFC3339)
+				slot.StartTime = &t
+			}
+			if ea.EndTime.Valid {
+				t := ea.EndTime.Time.Format(time.RFC3339)
+				slot.EndTime = &t
+			}
+			slots = append(slots, slot)
+		}
 		items[i] = pollWithRespondents{
 			GetActivePollsForInstructorRow: p,
+			Slots:                          slots,
 			Respondents:                    respondents,
 		}
 	}

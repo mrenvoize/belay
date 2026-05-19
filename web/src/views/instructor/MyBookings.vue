@@ -102,6 +102,19 @@ function formatTime(isoStr) {
               </div>
             </div>
 
+            <ul v-if="poll.slots.length" class="space-y-1">
+              <li
+                v-for="(slot, i) in poll.slots"
+                :key="i"
+                class="flex items-center gap-2 text-sm text-gray-700"
+              >
+                <span class="font-medium">{{ slot.activity_name }}</span>
+                <span v-if="slot.start_time" class="text-xs text-gray-500">
+                  {{ formatTime(slot.start_time) }}<template v-if="slot.end_time">–{{ formatTime(slot.end_time) }}</template>
+                </span>
+              </li>
+            </ul>
+
             <div class="flex items-center gap-3">
               <span class="text-sm text-gray-600">Your response:</span>
               <span
