@@ -42,7 +42,7 @@ RETURNING *;
 DELETE FROM enquiry_activities WHERE id = $1;
 
 -- name: GetEnquiryActivities :many
-SELECT ea.*, a.name AS activity_name, s.name AS site_name
+SELECT ea.*, a.name AS activity_name, a.stations_count, s.name AS site_name
 FROM enquiry_activities ea
 JOIN activities a ON a.id = ea.activity_id
 LEFT JOIN sites s ON s.id = ea.site_id

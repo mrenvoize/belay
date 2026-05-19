@@ -39,6 +39,12 @@ const editAssignmentRole = ref('')
 
 const ROLES = ['lead', 'assistant', 'dual_supervisor']
 
+const roleLabel = {
+  lead: 'Lead',
+  assistant: 'Assistant',
+  dual_supervisor: 'Dual Supervisor',
+}
+
 async function loadEnquiry() {
   const { data } = await client.get(`/admin/enquiries/${route.params.id}`)
   enquiry.value = data
@@ -165,6 +171,32 @@ async function chasePoll(pollId) {
     await client.post(`/admin/enquiries/${route.params.id}/polls/${pollId}/chase`)
   } finally {
     chasingPoll.value = null
+  }
+}
+
+const editingPoll = ref(null)
+const editPollResponse = ref('')
+const editPollNotes = ref('')
+const pollSaving = ref(false)
+
+function startEditPoll(poll) {
+  editingPoll.value = poll.id
+  editPollResponse.value = poll.response?.response ?? ''
+  editPollNotes.value = poll.response?.notes ?? ''
+}
+
+async function saveEditPoll(pollId) {
+  if (!editPollResponse.value) return
+  pollSaving.value = true
+  try {
+    await client.put(`/admin/enquiries/${route.params.id}/polls/${pollId}/response`, {
+      response: editPollResponse.value,
+      notes: editPollNotes.value || null,
+    })
+    await loadEnquiry()
+    editingPoll.value = null
+  } finally {
+    pollSaving.value = false
   }
 }
 
@@ -393,32 +425,70 @@ const pollStatusColour = {
                   <th class="pb-2 font-normal">Channel</th>
                   <th class="pb-2 font-normal">Status</th>
                   <th class="pb-2 font-normal">Response</th>
+                  <th class="pb-2 font-normal">Notes</th>
                   <th class="pb-2 font-normal"></th>
                 </tr>
               </thead>
               <tbody class="divide-y divide-gray-50">
-                <tr v-for="poll in enquiry.polls" :key="poll.id">
-                  <td class="py-2 text-gray-900">{{ poll.instructor_name }}</td>
-                  <td class="py-2 text-gray-500 capitalize">{{ poll.channel }}</td>
-                  <td class="py-2">
-                    <span :class="['font-medium capitalize', pollStatusColour[poll.status]]">
-                      {{ poll.status }}
-                    </span>
-                  </td>
-                  <td class="py-2 text-gray-600 capitalize">
-                    {{ poll.response?.response || '—' }}
-                  </td>
-                  <td class="py-2 text-right">
-                    <button
-                      v-if="poll.status !== 'responded' && poll.status !== 'expired'"
-                      :disabled="chasingPoll === poll.id"
-                      class="text-xs text-amber-600 hover:text-amber-800 disabled:opacity-50"
-                      @click="chasePoll(poll.id)"
-                    >
-                      {{ chasingPoll === poll.id ? 'Sending…' : 'Chase' }}
-                    </button>
-                  </td>
-                </tr>
+                <template v-for="poll in enquiry.polls" :key="poll.id">
+                  <tr>
+                    <td class="py-2 text-gray-900">{{ poll.instructor_name }}</td>
+                    <td class="py-2 text-gray-500 capitalize">{{ poll.channel }}</td>
+                    <td class="py-2">
+                      <span :class="['font-medium capitalize', pollStatusColour[poll.status]]">
+                        {{ poll.status }}
+                      </span>
+                    </td>
+                    <td class="py-2 text-gray-600 capitalize">
+                      {{ poll.response?.response || '—' }}
+                    </td>
+                    <td class="py-2 text-gray-500 text-xs max-w-[180px] truncate" :title="poll.response?.notes">
+                      {{ poll.response?.notes || '' }}
+                    </td>
+                    <td class="py-2 text-right whitespace-nowrap">
+                      <button
+                        v-if="poll.status !== 'responded' && poll.status !== 'expired' && editingPoll !== poll.id"
+                        :disabled="chasingPoll === poll.id"
+                        class="text-xs text-amber-600 hover:text-amber-800 disabled:opacity-50 mr-3"
+                        @click="chasePoll(poll.id)"
+                      >
+                        {{ chasingPoll === poll.id ? 'Sending…' : 'Chase' }}
+                      </button>
+                      <button
+                        v-if="editingPoll !== poll.id"
+                        class="text-xs text-blue-600 hover:text-blue-800"
+                        @click="startEditPoll(poll)"
+                      >
+                        Edit
+                      </button>
+                      <template v-else>
+                        <button
+                          :disabled="pollSaving || !editPollResponse"
+                          class="text-xs text-green-600 hover:text-green-800 mr-2 disabled:opacity-50"
+                          @click="saveEditPoll(poll.id)"
+                        >
+                          {{ pollSaving ? 'Saving…' : 'Save' }}
+                        </button>
+                        <button class="text-xs text-gray-500 hover:text-gray-900" @click="editingPoll = null">Cancel</button>
+                      </template>
+                    </td>
+                  </tr>
+                  <tr v-if="editingPoll === poll.id">
+                    <td colspan="6" class="pb-3 pt-1">
+                      <div class="flex items-center gap-3">
+                        <select v-model="editPollResponse"
+                          class="px-2 py-1 border border-gray-300 rounded text-sm focus:outline-none focus:ring-2 focus:ring-gray-900">
+                          <option value="">— select response —</option>
+                          <option value="available">Available</option>
+                          <option value="maybe">Maybe</option>
+                          <option value="unavailable">Unavailable</option>
+                        </select>
+                        <input v-model="editPollNotes" type="text" placeholder="Notes (optional)"
+                          class="flex-1 px-2 py-1 border border-gray-300 rounded text-sm focus:outline-none focus:ring-2 focus:ring-gray-900" />
+                      </div>
+                    </td>
+                  </tr>
+                </template>
               </tbody>
             </table>
           </section>
@@ -450,10 +520,10 @@ const pollStatusColour = {
                   <td class="py-2 text-gray-900">{{ a.instructor_name }}</td>
                   <td class="py-2 text-gray-500 text-xs">{{ slotName[a.enquiry_activity_id] ?? '—' }}</td>
                   <td class="py-2">
-                    <span v-if="editingAssignment !== a.id" class="text-gray-600 capitalize">{{ a.role.replace('_', ' ') }}</span>
+                    <span v-if="editingAssignment !== a.id" class="text-gray-600">{{ roleLabel[a.role] ?? a.role }}</span>
                     <select v-else v-model="editAssignmentRole"
                       class="px-2 py-1 border border-gray-300 rounded text-sm focus:outline-none focus:ring-2 focus:ring-gray-900">
-                      <option v-for="r in ROLES" :key="r" :value="r">{{ r.replace('_', ' ') }}</option>
+                      <option v-for="r in ROLES" :key="r" :value="r">{{ roleLabel[r] ?? r }}</option>
                     </select>
                   </td>
                   <td class="py-2 text-right whitespace-nowrap">
@@ -501,7 +571,7 @@ const pollStatusColour = {
                   <label class="block text-xs font-medium text-gray-600 mb-1">Role</label>
                   <select v-model="newAssignment.role"
                     class="w-full px-3 py-1.5 border border-gray-300 rounded text-sm focus:outline-none focus:ring-2 focus:ring-gray-900">
-                    <option v-for="r in ROLES" :key="r" :value="r">{{ r.replace('_', ' ') }}</option>
+                    <option v-for="r in ROLES" :key="r" :value="r">{{ roleLabel[r] ?? r }}</option>
                   </select>
                 </div>
               </div>

@@ -122,61 +122,49 @@ func (h *Handler) tryTransitionToStaffable(ctx context.Context, enquiryID uuid.U
 		}
 	}
 
-	// All qualifications for instructors who responded available.
+	// Qualifications for all instructors who responded available.
 	qualRows, err := h.q.GetQualificationsForEnquiryRespondents(ctx, enquiryID)
 	if err != nil {
 		return
 	}
-	quals := make([]staffing.Qualification, len(qualRows))
+	availableQuals := make([]staffing.Qualification, len(qualRows))
 	for i, q := range qualRows {
-		quals[i] = staffing.Qualification{
+		availableQuals[i] = staffing.Qualification{
 			InstructorID: q.InstructorID,
 			ActivityID:   q.ActivityID,
 			Level:        staffing.QualLevel(q.Level),
 		}
 	}
 
-	// Build a qualification index for fast lookup.
-	type qk struct{ iID, aID uuid.UUID }
-	qualMap := make(map[qk]staffing.QualLevel, len(quals))
-	for _, q := range quals {
-		qualMap[qk{q.InstructorID, q.ActivityID}] = q.Level
+	// Fetch qual rules for all activities in this enquiry.
+	activityIDs := make([]uuid.UUID, len(activityRows))
+	for i, r := range activityRows {
+		activityIDs[i] = r.ActivityID
 	}
+	ruleRows, err := h.q.GetQualRulesForActivities(ctx, activityIDs)
+	if err != nil {
+		return
+	}
+	rulesMap := buildActivityRulesMap(activityRows, ruleRows)
 
-	// Synthesise potential assignments from available poll responses.
-	// Each available instructor becomes a potential lead on slots they can cover,
-	// and a potential dual_supervisor + assistant on overlapping pairs they opt into.
+	// Check Option A: station-based coverage for each slot.
+	// Check Option B: dual supervision for overlapping slot pairs.
 	responses, err := h.q.GetResponsesForEnquiry(ctx, enquiryID)
 	if err != nil {
 		return
 	}
 
-	var synthAssignments []staffing.Assignment
-	var synthDualSupervisions []staffing.DualSupervision
-
 	overlappingPairs := staffing.OverlappingSlots(slots)
 
+	// Build dual supervision candidates from willing instructors.
+	var synthAssignments []staffing.Assignment
+	var synthDualSupervisions []staffing.DualSupervision
 	for _, resp := range responses {
-		if resp.Response != "available" {
-			continue
-		}
-		// Option A: add as lead on any slot the instructor can directly cover.
-		for _, slot := range slots {
-			lvl := qualMap[qk{resp.InstructorID, slot.ActivityID}]
-			if lvl == staffing.LevelBasic || lvl == staffing.LevelSupervising {
-				synthAssignments = append(synthAssignments, staffing.Assignment{
-					InstructorID: resp.InstructorID,
-					SlotID:       slot.ID,
-					Role:         staffing.RoleLead,
-				})
-			}
-		}
-		// Option B: if willing, add dual_supervisor entries for qualifying pairs.
-		if resp.WillingToDualSupervise == nil || !*resp.WillingToDualSupervise {
+		if resp.Response != "available" || resp.WillingToDualSupervise == nil || !*resp.WillingToDualSupervise {
 			continue
 		}
 		for _, pair := range overlappingPairs {
-			if !staffing.InstructorCanDualSupervise(resp.InstructorID, pair[0], pair[1], quals) {
+			if !staffing.InstructorCanDualSupervise(resp.InstructorID, pair[0], pair[1], availableQuals) {
 				continue
 			}
 			synthDualSupervisions = append(synthDualSupervisions, staffing.DualSupervision{
@@ -188,7 +176,6 @@ func (h *Handler) tryTransitionToStaffable(ctx context.Context, enquiryID uuid.U
 				staffing.Assignment{InstructorID: resp.InstructorID, SlotID: pair[0].ID, Role: staffing.RoleDualSupervisor},
 				staffing.Assignment{InstructorID: resp.InstructorID, SlotID: pair[1].ID, Role: staffing.RoleDualSupervisor},
 			)
-			// All other available instructors can serve as assistants on both slots.
 			for _, other := range responses {
 				if other.InstructorID == resp.InstructorID || other.Response != "available" {
 					continue
@@ -201,7 +188,15 @@ func (h *Handler) tryTransitionToStaffable(ctx context.Context, enquiryID uuid.U
 		}
 	}
 
-	if !staffing.IsEnquiryCovered(slots, synthAssignments, quals, synthDualSupervisions) {
+	// All slots must be coverable via station rules or dual supervision.
+	for _, slot := range slots {
+		rules := rulesMap[slot.ActivityID]
+		if staffing.CanCoverActivity(slot.ActivityID, availableQuals, rules) {
+			continue
+		}
+		if staffing.IsSlotCovered(slot, slots, synthAssignments, availableQuals, synthDualSupervisions) {
+			continue
+		}
 		return
 	}
 	if _, err := h.q.UpdateEnquiryStatus(ctx, db.UpdateEnquiryStatusParams{
@@ -223,6 +218,81 @@ func (h *Handler) tryTransitionToStaffable(ctx context.Context, enquiryID uuid.U
 			enquiry.GroupName, enquiry.GroupName, enquiry.RequestedDate.Time.Format("2 Jan 2006"), adminURL,
 		),
 	})
+}
+
+func (h *Handler) AdminUpdatePollResponse(w http.ResponseWriter, r *http.Request) {
+	enquiryID, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid enquiry id")
+		return
+	}
+	pollID, err := uuid.Parse(chi.URLParam(r, "poll_id"))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid poll id")
+		return
+	}
+	poll, err := h.q.GetPollByID(r.Context(), pollID)
+	if err != nil {
+		writeError(w, http.StatusNotFound, "poll not found")
+		return
+	}
+	if poll.EnquiryID != enquiryID {
+		writeError(w, http.StatusNotFound, "poll not found")
+		return
+	}
+
+	var body struct {
+		Response               string  `json:"response"`
+		WillingToDualSupervise *bool   `json:"willing_to_dual_supervise"`
+		Notes                  *string `json:"notes"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.Response == "" {
+		writeError(w, http.StatusBadRequest, "response is required")
+		return
+	}
+	if body.Response != "available" && body.Response != "maybe" && body.Response != "unavailable" {
+		writeError(w, http.StatusBadRequest, "response must be 'available', 'maybe', or 'unavailable'")
+		return
+	}
+
+	_, getErr := h.q.GetResponseByPoll(r.Context(), pollID)
+	if getErr != nil {
+		// No existing response — create one.
+		created, err := h.q.CreateResponse(r.Context(), db.CreateResponseParams{
+			PollID:                 pollID,
+			Response:               body.Response,
+			WillingToDualSupervise: body.WillingToDualSupervise,
+			Notes:                  body.Notes,
+		})
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "failed to save response")
+			return
+		}
+		_, _ = h.q.UpdatePollStatus(r.Context(), db.UpdatePollStatusParams{
+			ID:     pollID,
+			Status: "responded",
+		})
+		go h.tryTransitionToStaffable(context.Background(), poll.EnquiryID)
+		writeJSON(w, http.StatusOK, created)
+		return
+	}
+
+	updated, err := h.q.UpdateResponse(r.Context(), db.UpdateResponseParams{
+		PollID:                 pollID,
+		Response:               body.Response,
+		WillingToDualSupervise: body.WillingToDualSupervise,
+		Notes:                  body.Notes,
+	})
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to update response")
+		return
+	}
+	_, _ = h.q.UpdatePollStatus(r.Context(), db.UpdatePollStatusParams{
+		ID:     pollID,
+		Status: "responded",
+	})
+	go h.tryTransitionToStaffable(context.Background(), poll.EnquiryID)
+	writeJSON(w, http.StatusOK, updated)
 }
 
 func (h *Handler) SubmitPoll(w http.ResponseWriter, r *http.Request) {
@@ -273,4 +343,33 @@ func (h *Handler) SubmitPoll(w http.ResponseWriter, r *http.Request) {
 	})
 	go h.tryTransitionToStaffable(context.Background(), poll.EnquiryID)
 	writeJSON(w, http.StatusOK, map[string]string{"message": "response recorded"})
+}
+
+// buildActivityRulesMap constructs a map from activity ID to ActivityRules,
+// combining stations_count from enquiry activity rows with the configured qual rules.
+func buildActivityRulesMap(
+	activityRows []db.GetEnquiryActivitiesRow,
+	ruleRows []db.ActivityQualificationRule,
+) map[uuid.UUID]staffing.ActivityRules {
+	// Index rule rows by activity ID.
+	rulesByActivity := make(map[uuid.UUID][]db.ActivityQualificationRule)
+	for _, r := range ruleRows {
+		rulesByActivity[r.ActivityID] = append(rulesByActivity[r.ActivityID], r)
+	}
+
+	result := make(map[uuid.UUID]staffing.ActivityRules, len(activityRows))
+	for _, a := range activityRows {
+		qualRules := make(map[staffing.QualLevel]staffing.QualRule)
+		for _, r := range rulesByActivity[a.ActivityID] {
+			qualRules[staffing.QualLevel(r.QualificationLevel)] = staffing.QualRule{
+				DirectStations:        int(r.DirectStations),
+				MaxSupervisedTrainees: int(r.MaxSupervisedTrainees),
+			}
+		}
+		result[a.ActivityID] = staffing.ActivityRules{
+			StationsCount: int(a.StationsCount),
+			QualRules:     qualRules,
+		}
+	}
+	return result
 }

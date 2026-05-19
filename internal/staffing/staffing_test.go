@@ -279,6 +279,145 @@ func TestInstructorCanDualSupervise(t *testing.T) {
 	}
 }
 
+func TestCanCoverActivity(t *testing.T) {
+	t.Parallel()
+
+	// Abseil rules: 2 stations; supervising can supervise 1 trainee; basic covers 1 only; training needs supervision.
+	abseilRules := staffing.ActivityRules{
+		StationsCount: 2,
+		QualRules: map[staffing.QualLevel]staffing.QualRule{
+			staffing.LevelSupervising: {DirectStations: 1, MaxSupervisedTrainees: 1},
+			staffing.LevelBasic:      {DirectStations: 1, MaxSupervisedTrainees: 0},
+			staffing.LevelTraining:   {DirectStations: 0, MaxSupervisedTrainees: 0},
+		},
+	}
+
+	// Climbing rules: 3 stations; supervising can supervise 2 trainees.
+	climbingRules := staffing.ActivityRules{
+		StationsCount: 3,
+		QualRules: map[staffing.QualLevel]staffing.QualRule{
+			staffing.LevelSupervising: {DirectStations: 1, MaxSupervisedTrainees: 2},
+			staffing.LevelBasic:      {DirectStations: 1, MaxSupervisedTrainees: 0},
+			staffing.LevelTraining:   {DirectStations: 0, MaxSupervisedTrainees: 0},
+		},
+	}
+
+	tests := []struct {
+		name           string
+		activityID     uuid.UUID
+		availableQuals []staffing.Qualification
+		rules          staffing.ActivityRules
+		want           bool
+	}{
+		{
+			name:       "abseil: two basic instructors cover both ropes",
+			activityID: actAbseiling,
+			availableQuals: []staffing.Qualification{
+				{InstructorID: instrAlice, ActivityID: actAbseiling, Level: staffing.LevelBasic},
+				{InstructorID: instrBob, ActivityID: actAbseiling, Level: staffing.LevelBasic},
+			},
+			rules: abseilRules,
+			want:  true,
+		},
+		{
+			name:       "abseil: supervising + training covers both ropes",
+			activityID: actAbseiling,
+			availableQuals: []staffing.Qualification{
+				{InstructorID: instrAlice, ActivityID: actAbseiling, Level: staffing.LevelSupervising},
+				{InstructorID: instrBob, ActivityID: actAbseiling, Level: staffing.LevelTraining},
+			},
+			rules: abseilRules,
+			want:  true,
+		},
+		{
+			name:       "abseil: single basic only covers one rope",
+			activityID: actAbseiling,
+			availableQuals: []staffing.Qualification{
+				{InstructorID: instrAlice, ActivityID: actAbseiling, Level: staffing.LevelBasic},
+			},
+			rules: abseilRules,
+			want:  false,
+		},
+		{
+			name:       "abseil: training only, no supervisor — cannot run",
+			activityID: actAbseiling,
+			availableQuals: []staffing.Qualification{
+				{InstructorID: instrAlice, ActivityID: actAbseiling, Level: staffing.LevelTraining},
+				{InstructorID: instrBob, ActivityID: actAbseiling, Level: staffing.LevelTraining},
+			},
+			rules: abseilRules,
+			want:  false,
+		},
+		{
+			name:       "climbing: supervising + 2 trainees covers all 3 ropes",
+			activityID: actClimbing,
+			availableQuals: []staffing.Qualification{
+				{InstructorID: instrAlice, ActivityID: actClimbing, Level: staffing.LevelSupervising},
+				{InstructorID: instrBob, ActivityID: actClimbing, Level: staffing.LevelTraining},
+				{InstructorID: instrCarol, ActivityID: actClimbing, Level: staffing.LevelTraining},
+			},
+			rules: climbingRules,
+			want:  true,
+		},
+		{
+			name:       "climbing: supervising can only enable 2 trainees even if 3 are available",
+			activityID: actClimbing,
+			availableQuals: []staffing.Qualification{
+				{InstructorID: instrAlice, ActivityID: actClimbing, Level: staffing.LevelSupervising},
+				{InstructorID: instrBob, ActivityID: actClimbing, Level: staffing.LevelTraining},
+				{InstructorID: instrCarol, ActivityID: actClimbing, Level: staffing.LevelTraining},
+				{InstructorID: uuid.MustParse("bbbbbbbb-0000-0000-0000-000000000004"), ActivityID: actClimbing, Level: staffing.LevelTraining},
+			},
+			rules: climbingRules,
+			want:  true, // 1 + 2 enabled = 3 stations
+		},
+		{
+			name:       "climbing: single basic only covers 1 of 3 ropes",
+			activityID: actClimbing,
+			availableQuals: []staffing.Qualification{
+				{InstructorID: instrAlice, ActivityID: actClimbing, Level: staffing.LevelBasic},
+			},
+			rules: climbingRules,
+			want:  false,
+		},
+		{
+			name:       "default rules: single supervising covers 1-station activity",
+			activityID: actZipLine,
+			availableQuals: []staffing.Qualification{
+				{InstructorID: instrAlice, ActivityID: actZipLine, Level: staffing.LevelSupervising},
+			},
+			rules: staffing.ActivityRules{}, // all defaults
+			want:  true,
+		},
+		{
+			name:       "default rules: training alone cannot cover anything",
+			activityID: actZipLine,
+			availableQuals: []staffing.Qualification{
+				{InstructorID: instrAlice, ActivityID: actZipLine, Level: staffing.LevelTraining},
+			},
+			rules: staffing.ActivityRules{},
+			want:  false,
+		},
+		{
+			name:           "no instructors available",
+			activityID:     actAbseiling,
+			availableQuals: []staffing.Qualification{},
+			rules:          abseilRules,
+			want:           false,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			got := staffing.CanCoverActivity(tc.activityID, tc.availableQuals, tc.rules)
+			if got != tc.want {
+				t.Errorf("CanCoverActivity() = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
 func TestNonOverlappingSlotsDontTriggerDualSupervisionCheck(t *testing.T) {
 	t.Parallel()
 

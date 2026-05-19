@@ -160,6 +160,7 @@ func (h *Handler) CreateActivity(w http.ResponseWriter, r *http.Request) {
 		MinInstructors       int32   `json:"min_instructors"`
 		PreferredInstructors int32   `json:"preferred_instructors"`
 		MaxParticipants      *int32  `json:"max_participants"`
+		StationsCount        int32   `json:"stations_count"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.Name == "" {
 		writeError(w, http.StatusBadRequest, "name is required")
@@ -171,6 +172,9 @@ func (h *Handler) CreateActivity(w http.ResponseWriter, r *http.Request) {
 	if body.PreferredInstructors < body.MinInstructors {
 		body.PreferredInstructors = body.MinInstructors
 	}
+	if body.StationsCount < 1 {
+		body.StationsCount = 1
+	}
 	activity, err := h.q.CreateActivity(r.Context(), db.CreateActivityParams{
 		OrganisationID:       orgID,
 		Name:                 body.Name,
@@ -178,6 +182,7 @@ func (h *Handler) CreateActivity(w http.ResponseWriter, r *http.Request) {
 		MinInstructors:       body.MinInstructors,
 		PreferredInstructors: body.PreferredInstructors,
 		MaxParticipants:      body.MaxParticipants,
+		StationsCount:        body.StationsCount,
 	})
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to create activity")
@@ -198,6 +203,7 @@ func (h *Handler) UpdateActivity(w http.ResponseWriter, r *http.Request) {
 		MinInstructors       int32   `json:"min_instructors"`
 		PreferredInstructors int32   `json:"preferred_instructors"`
 		MaxParticipants      *int32  `json:"max_participants"`
+		StationsCount        int32   `json:"stations_count"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.Name == "" {
 		writeError(w, http.StatusBadRequest, "name is required")
@@ -209,6 +215,9 @@ func (h *Handler) UpdateActivity(w http.ResponseWriter, r *http.Request) {
 	if body.PreferredInstructors < body.MinInstructors {
 		body.PreferredInstructors = body.MinInstructors
 	}
+	if body.StationsCount < 1 {
+		body.StationsCount = 1
+	}
 	activity, err := h.q.UpdateActivity(r.Context(), db.UpdateActivityParams{
 		ID:                   id,
 		Name:                 body.Name,
@@ -216,6 +225,7 @@ func (h *Handler) UpdateActivity(w http.ResponseWriter, r *http.Request) {
 		MinInstructors:       body.MinInstructors,
 		PreferredInstructors: body.PreferredInstructors,
 		MaxParticipants:      body.MaxParticipants,
+		StationsCount:        body.StationsCount,
 	})
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to update activity")
@@ -972,6 +982,84 @@ func (h *Handler) RemoveBookingAssignment(w http.ResponseWriter, r *http.Request
 	}
 	if err := h.q.RemoveAssignment(r.Context(), assignmentID); err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to remove assignment")
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// --- Activity qualification rules ---
+
+func (h *Handler) GetActivityQualRules(w http.ResponseWriter, r *http.Request) {
+	activityID, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid activity id")
+		return
+	}
+	rules, err := h.q.GetQualRulesForActivity(r.Context(), activityID)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to fetch qual rules")
+		return
+	}
+	if rules == nil {
+		rules = []db.ActivityQualificationRule{}
+	}
+	writeJSON(w, http.StatusOK, rules)
+}
+
+func (h *Handler) UpsertActivityQualRule(w http.ResponseWriter, r *http.Request) {
+	activityID, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid activity id")
+		return
+	}
+	level := chi.URLParam(r, "level")
+	if level != "supervising" && level != "basic" && level != "training" {
+		writeError(w, http.StatusBadRequest, "level must be supervising, basic, or training")
+		return
+	}
+	var body struct {
+		DirectStations        int32 `json:"direct_stations"`
+		MaxSupervisedTrainees int32 `json:"max_supervised_trainees"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid body")
+		return
+	}
+	if body.DirectStations < 0 {
+		body.DirectStations = 0
+	}
+	if body.MaxSupervisedTrainees < 0 {
+		body.MaxSupervisedTrainees = 0
+	}
+	rule, err := h.q.UpsertQualRule(r.Context(), db.UpsertQualRuleParams{
+		ActivityID:            activityID,
+		QualificationLevel:    level,
+		DirectStations:        body.DirectStations,
+		MaxSupervisedTrainees: body.MaxSupervisedTrainees,
+	})
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to save qual rule")
+		return
+	}
+	writeJSON(w, http.StatusOK, rule)
+}
+
+func (h *Handler) DeleteActivityQualRule(w http.ResponseWriter, r *http.Request) {
+	activityID, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid activity id")
+		return
+	}
+	level := chi.URLParam(r, "level")
+	if level != "supervising" && level != "basic" && level != "training" {
+		writeError(w, http.StatusBadRequest, "level must be supervising, basic, or training")
+		return
+	}
+	if err := h.q.DeleteQualRule(r.Context(), db.DeleteQualRuleParams{
+		ActivityID:         activityID,
+		QualificationLevel: level,
+	}); err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to delete qual rule")
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)

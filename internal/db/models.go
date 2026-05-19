@@ -18,6 +18,14 @@ type Activity struct {
 	PreferredInstructors int32              `json:"preferred_instructors"`
 	MaxParticipants      *int32             `json:"max_participants"`
 	CreatedAt            pgtype.Timestamptz `json:"created_at"`
+	StationsCount        int32              `json:"stations_count"`
+}
+
+type ActivityQualificationRule struct {
+	ActivityID            uuid.UUID `json:"activity_id"`
+	QualificationLevel    string    `json:"qualification_level"`
+	DirectStations        int32     `json:"direct_stations"`
+	MaxSupervisedTrainees int32     `json:"max_supervised_trainees"`
 }
 
 type ActivitySite struct {

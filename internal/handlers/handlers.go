@@ -79,6 +79,9 @@ func NewRouter(pool *pgxpool.Pool, cfg *config.Config) http.Handler {
 		r.Get("/admin/activities/{id}/sites", h.ListActivitySites)
 		r.Post("/admin/activities/{id}/sites/{site_id}", h.AddActivitySite)
 		r.Delete("/admin/activities/{id}/sites/{site_id}", h.RemoveActivitySite)
+		r.Get("/admin/activities/{id}/qual-rules", h.GetActivityQualRules)
+		r.Put("/admin/activities/{id}/qual-rules/{level}", h.UpsertActivityQualRule)
+		r.Delete("/admin/activities/{id}/qual-rules/{level}", h.DeleteActivityQualRule)
 
 		r.Get("/admin/instructors", h.ListInstructors)
 		r.Post("/admin/instructors", h.CreateInstructor)
@@ -100,6 +103,7 @@ func NewRouter(pool *pgxpool.Pool, cfg *config.Config) http.Handler {
 		r.Post("/admin/enquiries/{id}/decline", h.DeclineEnquiry)
 		r.Post("/admin/enquiries/{id}/cancel", h.CancelEnquiry)
 		r.Post("/admin/enquiries/{id}/polls/{poll_id}/chase", h.ChasePoll)
+			r.Put("/admin/enquiries/{id}/polls/{poll_id}/response", h.AdminUpdatePollResponse)
 		r.Post("/admin/enquiries/{id}/activities", h.AddEnquiryActivitySlot)
 		r.Put("/admin/enquiries/{id}/activities/{slot_id}", h.UpdateEnquiryActivitySlot)
 		r.Delete("/admin/enquiries/{id}/activities/{slot_id}", h.DeleteEnquiryActivitySlot)

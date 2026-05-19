@@ -8,6 +8,10 @@ const loading = ref(true)
 const editing = ref(null)
 const saving = ref(false)
 const activitySites = ref({})
+const qualRules = ref({})
+
+const LEVELS = ['supervising', 'basic', 'training']
+const levelLabel = { supervising: 'Supervising', basic: 'Basic', training: 'Training' }
 
 onMounted(async () => {
   try {
@@ -17,7 +21,10 @@ onMounted(async () => {
     ])
     activities.value = activitiesData
     sites.value = sitesData
-    await Promise.all(activitiesData.map(a => loadActivitySites(a.id)))
+    await Promise.all(activitiesData.map(a => Promise.all([
+      loadActivitySites(a.id),
+      loadQualRules(a.id),
+    ])))
   } finally {
     loading.value = false
   }
@@ -26,6 +33,18 @@ onMounted(async () => {
 async function loadActivitySites(activityID) {
   const { data } = await client.get(`/admin/activities/${activityID}/sites`)
   activitySites.value[activityID] = data
+}
+
+async function loadQualRules(activityID) {
+  const { data } = await client.get(`/admin/activities/${activityID}/qual-rules`)
+  // Index by level for easy lookup
+  const byLevel = {}
+  for (const r of data) byLevel[r.qualification_level] = r
+  qualRules.value[activityID] = byLevel
+}
+
+function ruleFor(activityID, level) {
+  return qualRules.value[activityID]?.[level] ?? null
 }
 
 function startEdit(activity) {
@@ -52,7 +71,8 @@ const newActivity = ref(null)
 
 function startNew() {
   newActivity.value = {
-    name: '', description: '', min_instructors: 1, preferred_instructors: 2, max_participants: null,
+    name: '', description: '', min_instructors: 1, preferred_instructors: 2,
+    max_participants: null, stations_count: 1,
   }
 }
 
@@ -62,6 +82,7 @@ async function saveNew() {
     const { data } = await client.post('/admin/activities', newActivity.value)
     activities.value.push(data)
     activitySites.value[data.id] = []
+    qualRules.value[data.id] = {}
     newActivity.value = null
   } finally {
     saving.value = false
@@ -79,6 +100,38 @@ async function toggleSite(activityID, siteID, linked) {
     await client.post(`/admin/activities/${activityID}/sites/${siteID}`)
   }
   await loadActivitySites(activityID)
+}
+
+// Qual rule editing — edit one level at a time inline
+const editingRule = ref(null) // { activityID, level, direct_stations, max_supervised_trainees }
+
+function startEditRule(activityID, level) {
+  const existing = ruleFor(activityID, level)
+  editingRule.value = {
+    activityID,
+    level,
+    direct_stations: existing?.direct_stations ?? defaultDirectStations(level),
+    max_supervised_trainees: existing?.max_supervised_trainees ?? 0,
+  }
+}
+
+function defaultDirectStations(level) {
+  return level === 'training' ? 0 : 1
+}
+
+async function saveRule() {
+  const r = editingRule.value
+  await client.put(`/admin/activities/${r.activityID}/qual-rules/${r.level}`, {
+    direct_stations: r.direct_stations,
+    max_supervised_trainees: r.max_supervised_trainees,
+  })
+  await loadQualRules(r.activityID)
+  editingRule.value = null
+}
+
+async function deleteRule(activityID, level) {
+  await client.delete(`/admin/activities/${activityID}/qual-rules/${level}`)
+  await loadQualRules(activityID)
 }
 </script>
 
@@ -120,6 +173,12 @@ async function toggleSite(activityID, siteID, linked) {
             <label class="block text-xs font-medium text-gray-600 mb-1">Preferred instructors</label>
             <input v-model.number="newActivity.preferred_instructors" type="number" min="1" required
               class="w-full px-3 py-1.5 border border-gray-300 rounded text-sm focus:outline-none focus:ring-2 focus:ring-gray-900" />
+          </div>
+          <div>
+            <label class="block text-xs font-medium text-gray-600 mb-1">Stations / ropes</label>
+            <input v-model.number="newActivity.stations_count" type="number" min="1" required
+              class="w-full px-3 py-1.5 border border-gray-300 rounded text-sm focus:outline-none focus:ring-2 focus:ring-gray-900" />
+            <p class="text-xs text-gray-400 mt-1">Number of simultaneous stations (e.g. ropes) that need staffing.</p>
           </div>
           <div class="sm:col-span-2">
             <label class="block text-xs font-medium text-gray-600 mb-1">Description</label>
@@ -164,6 +223,11 @@ async function toggleSite(activityID, siteID, linked) {
               <input v-model.number="editing.preferred_instructors" type="number" min="1"
                 class="w-full px-3 py-1.5 border border-gray-300 rounded text-sm focus:outline-none focus:ring-2 focus:ring-gray-900" />
             </div>
+            <div>
+              <label class="block text-xs font-medium text-gray-600 mb-1">Stations / ropes</label>
+              <input v-model.number="editing.stations_count" type="number" min="1"
+                class="w-full px-3 py-1.5 border border-gray-300 rounded text-sm focus:outline-none focus:ring-2 focus:ring-gray-900" />
+            </div>
             <div class="sm:col-span-2">
               <label class="block text-xs font-medium text-gray-600 mb-1">Description</label>
               <textarea v-model="editing.description" rows="2"
@@ -185,7 +249,8 @@ async function toggleSite(activityID, siteID, linked) {
               <h2 class="text-sm font-semibold text-gray-900">{{ activity.name }}</h2>
               <p v-if="activity.description" class="text-sm text-gray-500 mt-0.5">{{ activity.description }}</p>
               <p class="text-xs text-gray-400 mt-1">
-                Min {{ activity.min_instructors }} · Preferred {{ activity.preferred_instructors }} instructors
+                {{ activity.stations_count }} station{{ activity.stations_count !== 1 ? 's' : '' }}
+                · Min {{ activity.min_instructors }} · Preferred {{ activity.preferred_instructors }} instructors
                 <template v-if="activity.max_participants">
                   · Max {{ activity.max_participants }} participants
                 </template>
@@ -210,6 +275,61 @@ async function toggleSite(activityID, siteID, linked) {
                 {{ site.name }}
               </button>
             </div>
+          </div>
+
+          <!-- Qualification rules -->
+          <div class="mt-4 pt-4 border-t border-gray-100">
+            <p class="text-xs font-medium text-gray-500 mb-2">Staffing rules per qualification</p>
+            <p class="text-xs text-gray-400 mb-3">
+              Configure how many stations each qualification level covers and how many trainees a supervisor can enable.
+              Leave unconfigured to use defaults (supervising/basic cover 1 station; training cannot run alone).
+            </p>
+            <table class="w-full text-xs">
+              <thead>
+                <tr class="text-left text-gray-400 border-b border-gray-100">
+                  <th class="pb-1.5 font-normal">Level</th>
+                  <th class="pb-1.5 font-normal">Stations (direct)</th>
+                  <th class="pb-1.5 font-normal">Max trainees supervised</th>
+                  <th class="pb-1.5 font-normal"></th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="level in LEVELS" :key="level" class="border-b border-gray-50">
+                  <td class="py-2 font-medium text-gray-700">{{ levelLabel[level] }}</td>
+
+                  <template v-if="editingRule?.activityID === activity.id && editingRule?.level === level">
+                    <td class="py-2 pr-2">
+                      <input v-model.number="editingRule.direct_stations" type="number" min="0"
+                        class="w-16 px-2 py-1 border border-gray-300 rounded text-xs focus:outline-none focus:ring-1 focus:ring-gray-900" />
+                    </td>
+                    <td class="py-2 pr-2">
+                      <input v-model.number="editingRule.max_supervised_trainees" type="number" min="0"
+                        class="w-16 px-2 py-1 border border-gray-300 rounded text-xs focus:outline-none focus:ring-1 focus:ring-gray-900" />
+                    </td>
+                    <td class="py-2 text-right whitespace-nowrap">
+                      <button @click="saveRule" class="text-green-600 hover:text-green-800 mr-2">Save</button>
+                      <button @click="editingRule = null" class="text-gray-400 hover:text-gray-700">Cancel</button>
+                    </td>
+                  </template>
+
+                  <template v-else>
+                    <td class="py-2 text-gray-600">
+                      <span v-if="ruleFor(activity.id, level)">{{ ruleFor(activity.id, level).direct_stations }}</span>
+                      <span v-else class="text-gray-300">{{ defaultDirectStations(level) }} (default)</span>
+                    </td>
+                    <td class="py-2 text-gray-600">
+                      <span v-if="ruleFor(activity.id, level)">{{ ruleFor(activity.id, level).max_supervised_trainees }}</span>
+                      <span v-else class="text-gray-300">0 (default)</span>
+                    </td>
+                    <td class="py-2 text-right whitespace-nowrap">
+                      <button @click="startEditRule(activity.id, level)" class="text-blue-500 hover:text-blue-700 mr-2">Edit</button>
+                      <button v-if="ruleFor(activity.id, level)" @click="deleteRule(activity.id, level)"
+                        class="text-red-400 hover:text-red-600">Reset</button>
+                    </td>
+                  </template>
+                </tr>
+              </tbody>
+            </table>
           </div>
         </template>
       </div>

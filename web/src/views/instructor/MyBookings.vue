@@ -101,6 +101,18 @@ const responseColour = {
   unavailable: 'bg-red-100 text-red-700',
 }
 
+const qualCapability = {
+  supervising: 'Lead / Supervise',
+  basic: 'Lead',
+  training: 'Assistant',
+}
+
+const roleLabel = {
+  lead: 'Lead',
+  assistant: 'Assistant',
+  dual_supervisor: 'Dual Supervisor',
+}
+
 onMounted(async () => {
   weekStart.value = toMonday(new Date())
   try {
@@ -264,8 +276,8 @@ function formatTime(isoStr) {
                 <span class="font-medium">{{ slot.activity_name }}</span>
                 <span
                   v-if="slot.qualification_level"
-                  class="text-xs font-medium px-1.5 py-0.5 rounded bg-blue-100 text-blue-700 capitalize"
-                >{{ slot.qualification_level }}</span>
+                  class="text-xs font-medium px-1.5 py-0.5 rounded bg-blue-100 text-blue-700"
+                >{{ qualCapability[slot.qualification_level] ?? slot.qualification_level }}</span>
                 <span v-if="slot.site_name" class="text-xs text-gray-500">· {{ slot.site_name }}</span>
                 <span v-if="slot.start_time" class="text-xs text-gray-500">
                   · {{ formatTime(slot.start_time) }}<template v-if="slot.end_time">–{{ formatTime(slot.end_time) }}</template>
@@ -362,7 +374,7 @@ function formatTime(isoStr) {
                 <span v-if="slot.start_time" class="text-xs text-gray-500">
                   {{ formatTime(slot.start_time) }}<template v-if="slot.end_time">–{{ formatTime(slot.end_time) }}</template>
                 </span>
-                <span v-if="slot.role !== 'lead'" class="text-xs bg-gray-100 text-gray-600 px-1.5 py-0.5 rounded">{{ slot.role }}</span>
+                <span class="text-xs bg-gray-100 text-gray-600 px-1.5 py-0.5 rounded">{{ roleLabel[slot.role] ?? slot.role }}</span>
               </li>
             </ul>
 

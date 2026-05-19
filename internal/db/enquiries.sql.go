@@ -184,7 +184,7 @@ func (q *Queries) GetEnquiry(ctx context.Context, id uuid.UUID) (Enquiry, error)
 }
 
 const getEnquiryActivities = `-- name: GetEnquiryActivities :many
-SELECT ea.id, ea.enquiry_id, ea.activity_id, ea.site_id, ea.start_time, ea.end_time, ea.participant_count, a.name AS activity_name, s.name AS site_name
+SELECT ea.id, ea.enquiry_id, ea.activity_id, ea.site_id, ea.start_time, ea.end_time, ea.participant_count, a.name AS activity_name, a.stations_count, s.name AS site_name
 FROM enquiry_activities ea
 JOIN activities a ON a.id = ea.activity_id
 LEFT JOIN sites s ON s.id = ea.site_id
@@ -201,6 +201,7 @@ type GetEnquiryActivitiesRow struct {
 	EndTime          pgtype.Timestamptz `json:"end_time"`
 	ParticipantCount int32              `json:"participant_count"`
 	ActivityName     string             `json:"activity_name"`
+	StationsCount    int32              `json:"stations_count"`
 	SiteName         *string            `json:"site_name"`
 }
 
@@ -222,6 +223,7 @@ func (q *Queries) GetEnquiryActivities(ctx context.Context, enquiryID uuid.UUID)
 			&i.EndTime,
 			&i.ParticipantCount,
 			&i.ActivityName,
+			&i.StationsCount,
 			&i.SiteName,
 		); err != nil {
 			return nil, err

@@ -26,9 +26,9 @@ func (q *Queries) AddActivitySite(ctx context.Context, arg AddActivitySiteParams
 }
 
 const createActivity = `-- name: CreateActivity :one
-INSERT INTO activities (organisation_id, name, description, min_instructors, preferred_instructors, max_participants)
-VALUES ($1, $2, $3, $4, $5, $6)
-RETURNING id, organisation_id, name, description, min_instructors, preferred_instructors, max_participants, created_at
+INSERT INTO activities (organisation_id, name, description, min_instructors, preferred_instructors, max_participants, stations_count)
+VALUES ($1, $2, $3, $4, $5, $6, $7)
+RETURNING id, organisation_id, name, description, min_instructors, preferred_instructors, max_participants, created_at, stations_count
 `
 
 type CreateActivityParams struct {
@@ -38,6 +38,7 @@ type CreateActivityParams struct {
 	MinInstructors       int32     `json:"min_instructors"`
 	PreferredInstructors int32     `json:"preferred_instructors"`
 	MaxParticipants      *int32    `json:"max_participants"`
+	StationsCount        int32     `json:"stations_count"`
 }
 
 func (q *Queries) CreateActivity(ctx context.Context, arg CreateActivityParams) (Activity, error) {
@@ -48,6 +49,7 @@ func (q *Queries) CreateActivity(ctx context.Context, arg CreateActivityParams) 
 		arg.MinInstructors,
 		arg.PreferredInstructors,
 		arg.MaxParticipants,
+		arg.StationsCount,
 	)
 	var i Activity
 	err := row.Scan(
@@ -59,12 +61,13 @@ func (q *Queries) CreateActivity(ctx context.Context, arg CreateActivityParams) 
 		&i.PreferredInstructors,
 		&i.MaxParticipants,
 		&i.CreatedAt,
+		&i.StationsCount,
 	)
 	return i, err
 }
 
 const getActivity = `-- name: GetActivity :one
-SELECT id, organisation_id, name, description, min_instructors, preferred_instructors, max_participants, created_at FROM activities WHERE id = $1
+SELECT id, organisation_id, name, description, min_instructors, preferred_instructors, max_participants, created_at, stations_count FROM activities WHERE id = $1
 `
 
 func (q *Queries) GetActivity(ctx context.Context, id uuid.UUID) (Activity, error) {
@@ -79,12 +82,13 @@ func (q *Queries) GetActivity(ctx context.Context, id uuid.UUID) (Activity, erro
 		&i.PreferredInstructors,
 		&i.MaxParticipants,
 		&i.CreatedAt,
+		&i.StationsCount,
 	)
 	return i, err
 }
 
 const listActivities = `-- name: ListActivities :many
-SELECT id, organisation_id, name, description, min_instructors, preferred_instructors, max_participants, created_at FROM activities WHERE organisation_id = $1 ORDER BY name
+SELECT id, organisation_id, name, description, min_instructors, preferred_instructors, max_participants, created_at, stations_count FROM activities WHERE organisation_id = $1 ORDER BY name
 `
 
 func (q *Queries) ListActivities(ctx context.Context, organisationID uuid.UUID) ([]Activity, error) {
@@ -105,6 +109,7 @@ func (q *Queries) ListActivities(ctx context.Context, organisationID uuid.UUID) 
 			&i.PreferredInstructors,
 			&i.MaxParticipants,
 			&i.CreatedAt,
+			&i.StationsCount,
 		); err != nil {
 			return nil, err
 		}
@@ -234,9 +239,10 @@ SET name = $2,
     description = $3,
     min_instructors = $4,
     preferred_instructors = $5,
-    max_participants = $6
+    max_participants = $6,
+    stations_count = $7
 WHERE id = $1
-RETURNING id, organisation_id, name, description, min_instructors, preferred_instructors, max_participants, created_at
+RETURNING id, organisation_id, name, description, min_instructors, preferred_instructors, max_participants, created_at, stations_count
 `
 
 type UpdateActivityParams struct {
@@ -246,6 +252,7 @@ type UpdateActivityParams struct {
 	MinInstructors       int32     `json:"min_instructors"`
 	PreferredInstructors int32     `json:"preferred_instructors"`
 	MaxParticipants      *int32    `json:"max_participants"`
+	StationsCount        int32     `json:"stations_count"`
 }
 
 func (q *Queries) UpdateActivity(ctx context.Context, arg UpdateActivityParams) (Activity, error) {
@@ -256,6 +263,7 @@ func (q *Queries) UpdateActivity(ctx context.Context, arg UpdateActivityParams) 
 		arg.MinInstructors,
 		arg.PreferredInstructors,
 		arg.MaxParticipants,
+		arg.StationsCount,
 	)
 	var i Activity
 	err := row.Scan(
@@ -267,6 +275,7 @@ func (q *Queries) UpdateActivity(ctx context.Context, arg UpdateActivityParams) 
 		&i.PreferredInstructors,
 		&i.MaxParticipants,
 		&i.CreatedAt,
+		&i.StationsCount,
 	)
 	return i, err
 }

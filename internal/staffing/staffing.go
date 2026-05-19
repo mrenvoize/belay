@@ -53,6 +53,98 @@ type DualSupervision struct {
 	SlotID2      uuid.UUID
 }
 
+// QualRule defines how many stations a qualification level covers for a specific activity.
+type QualRule struct {
+	// DirectStations is the number of stations this qual can run independently (without supervision).
+	DirectStations int
+	// MaxSupervisedTrainees is the number of training-level instructors this qual can enable.
+	// Only meaningful for the supervising level.
+	MaxSupervisedTrainees int
+}
+
+// ActivityRules holds the staffing configuration for one activity.
+type ActivityRules struct {
+	// StationsCount is the number of stations that must be covered for the activity to run.
+	// Defaults to 1 if zero.
+	StationsCount int
+	// QualRules maps qualification level to its coverage rules. Missing levels use DefaultQualRule.
+	QualRules map[QualLevel]QualRule
+}
+
+// DefaultQualRule returns the baseline rule for a level when no activity-specific rule exists.
+// Supervising and basic can each run one station independently; training cannot run alone.
+func DefaultQualRule(level QualLevel) QualRule {
+	switch level {
+	case LevelSupervising:
+		return QualRule{DirectStations: 1, MaxSupervisedTrainees: 0}
+	case LevelBasic:
+		return QualRule{DirectStations: 1, MaxSupervisedTrainees: 0}
+	default: // training
+		return QualRule{DirectStations: 0, MaxSupervisedTrainees: 0}
+	}
+}
+
+func (r ActivityRules) ruleFor(level QualLevel) QualRule {
+	if rule, ok := r.QualRules[level]; ok {
+		return rule
+	}
+	return DefaultQualRule(level)
+}
+
+// CanCoverActivity returns true if the pool of available instructors can provide enough
+// station coverage for the activity given the qualification rules.
+//
+// Coverage is computed as:
+//   - direct_coverage: sum of direct_stations across all available instructors
+//   - supervised_coverage: training instructors enabled by supervisors (up to MaxSupervisedTrainees each)
+//   - total = direct_coverage + supervised_coverage >= stations_count
+func CanCoverActivity(
+	activityID uuid.UUID,
+	availableQuals []Qualification,
+	rules ActivityRules,
+) bool {
+	stationsRequired := rules.StationsCount
+	if stationsRequired == 0 {
+		stationsRequired = 1
+	}
+
+	var supervisingCount, basicCount, trainingCount int
+	for _, q := range availableQuals {
+		if q.ActivityID != activityID {
+			continue
+		}
+		switch q.Level {
+		case LevelSupervising:
+			supervisingCount++
+		case LevelBasic:
+			basicCount++
+		case LevelTraining:
+			trainingCount++
+		}
+	}
+
+	supervisingRule := rules.ruleFor(LevelSupervising)
+	basicRule := rules.ruleFor(LevelBasic)
+	trainingRule := rules.ruleFor(LevelTraining)
+
+	directCoverage := supervisingCount*supervisingRule.DirectStations +
+		basicCount*basicRule.DirectStations +
+		trainingCount*trainingRule.DirectStations
+
+	// Training instructors with DirectStations == 0 need a supervisor to count.
+	supervisable := supervisingCount * supervisingRule.MaxSupervisedTrainees
+	needsSupervision := 0
+	if trainingRule.DirectStations == 0 {
+		needsSupervision = trainingCount
+	}
+	effectiveSupervised := needsSupervision
+	if effectiveSupervised > supervisable {
+		effectiveSupervised = supervisable
+	}
+
+	return directCoverage+effectiveSupervised >= stationsRequired
+}
+
 // IsSlotCovered returns true if the activity slot has sufficient instructor coverage.
 //
 // Option A (direct): at least one assignment with role=lead whose instructor holds
