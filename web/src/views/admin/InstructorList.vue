@@ -50,7 +50,8 @@ onMounted(load)
       <div v-else-if="instructors.length === 0" class="px-5 py-10 text-sm text-gray-400">
         No instructors found.
       </div>
-      <table v-else class="w-full text-sm">
+      <div v-else class="overflow-x-auto">
+      <table class="w-full text-sm min-w-[540px]">
         <thead class="bg-gray-50 border-b border-gray-200">
           <tr>
             <th class="px-5 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wide">Name</th>
@@ -88,6 +89,7 @@ onMounted(load)
           </tr>
         </tbody>
       </table>
+      </div>
     </div>
   </div>
 </template>

@@ -109,7 +109,7 @@ async function submit() {
             id="contact_phone"
             v-model="form.contact_phone"
             type="tel"
-            class="w-full sm:w-64 px-3 py-2 border border-gray-300 rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-gray-900"
+            class="w-full px-3 py-2 border border-gray-300 rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-gray-900"
           />
         </div>
       </fieldset>

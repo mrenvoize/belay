@@ -148,7 +148,7 @@ async function submit() {
 </script>
 
 <template>
-  <div class="max-w-md">
+  <div class="w-full max-w-md">
     <h1 class="text-2xl font-semibold text-gray-900 mb-8">My profile</h1>
 
     <div v-if="loading" class="text-sm text-gray-400">Loading…</div>
