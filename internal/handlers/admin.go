@@ -224,11 +224,71 @@ func (h *Handler) UpdateActivity(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, activity)
 }
 
+func (h *Handler) ListActivitySites(w http.ResponseWriter, r *http.Request) {
+	activityID, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid activity id")
+		return
+	}
+	sites, err := h.q.ListSitesForActivity(r.Context(), activityID)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to list activity sites")
+		return
+	}
+	if sites == nil {
+		sites = []db.Site{}
+	}
+	writeJSON(w, http.StatusOK, sites)
+}
+
+func (h *Handler) AddActivitySite(w http.ResponseWriter, r *http.Request) {
+	activityID, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid activity id")
+		return
+	}
+	siteID, err := uuid.Parse(chi.URLParam(r, "site_id"))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid site id")
+		return
+	}
+	if err := h.q.AddActivitySite(r.Context(), db.AddActivitySiteParams{
+		ActivityID: activityID,
+		SiteID:     siteID,
+	}); err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to add activity site")
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (h *Handler) RemoveActivitySite(w http.ResponseWriter, r *http.Request) {
+	activityID, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid activity id")
+		return
+	}
+	siteID, err := uuid.Parse(chi.URLParam(r, "site_id"))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid site id")
+		return
+	}
+	if err := h.q.RemoveActivitySite(r.Context(), db.RemoveActivitySiteParams{
+		ActivityID: activityID,
+		SiteID:     siteID,
+	}); err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to remove activity site")
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
 // --- Instructors ---
 
 type instructorDetail struct {
 	db.Instructor
-	Qualifications []db.GetQualificationsByInstructorRow `json:"qualifications"`
+	Qualifications    []db.GetQualificationsByInstructorRow `json:"qualifications"`
+	ActivitySites     []db.ListInstructorActivitySitesRow   `json:"activity_sites"`
 }
 
 func (h *Handler) ListInstructors(w http.ResponseWriter, r *http.Request) {
@@ -307,9 +367,14 @@ func (h *Handler) GetInstructorDetail(w http.ResponseWriter, r *http.Request) {
 	if qualifications == nil {
 		qualifications = []db.GetQualificationsByInstructorRow{}
 	}
+	activitySites, _ := h.q.ListInstructorActivitySites(r.Context(), id)
+	if activitySites == nil {
+		activitySites = []db.ListInstructorActivitySitesRow{}
+	}
 	writeJSON(w, http.StatusOK, instructorDetail{
-		Instructor:     instructor,
+		Instructor:    instructor,
 		Qualifications: qualifications,
+		ActivitySites:  activitySites,
 	})
 }
 
@@ -429,6 +494,60 @@ func (h *Handler) DeactivateInstructor(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, instructor)
+}
+
+func (h *Handler) AddInstructorActivitySite(w http.ResponseWriter, r *http.Request) {
+	instructorID, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid instructor id")
+		return
+	}
+	activityID, err := uuid.Parse(chi.URLParam(r, "activity_id"))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid activity id")
+		return
+	}
+	siteID, err := uuid.Parse(chi.URLParam(r, "site_id"))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid site id")
+		return
+	}
+	if err := h.q.AddInstructorActivitySite(r.Context(), db.AddInstructorActivitySiteParams{
+		InstructorID: instructorID,
+		ActivityID:   activityID,
+		SiteID:       siteID,
+	}); err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to add instructor activity site")
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (h *Handler) RemoveInstructorActivitySite(w http.ResponseWriter, r *http.Request) {
+	instructorID, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid instructor id")
+		return
+	}
+	activityID, err := uuid.Parse(chi.URLParam(r, "activity_id"))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid activity id")
+		return
+	}
+	siteID, err := uuid.Parse(chi.URLParam(r, "site_id"))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid site id")
+		return
+	}
+	if err := h.q.RemoveInstructorActivitySite(r.Context(), db.RemoveInstructorActivitySiteParams{
+		InstructorID: instructorID,
+		ActivityID:   activityID,
+		SiteID:       siteID,
+	}); err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to remove instructor activity site")
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 // --- Organisation settings ---

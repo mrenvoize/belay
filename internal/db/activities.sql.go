@@ -11,6 +11,20 @@ import (
 	"github.com/google/uuid"
 )
 
+const addActivitySite = `-- name: AddActivitySite :exec
+INSERT INTO activity_sites (activity_id, site_id) VALUES ($1, $2) ON CONFLICT DO NOTHING
+`
+
+type AddActivitySiteParams struct {
+	ActivityID uuid.UUID `json:"activity_id"`
+	SiteID     uuid.UUID `json:"site_id"`
+}
+
+func (q *Queries) AddActivitySite(ctx context.Context, arg AddActivitySiteParams) error {
+	_, err := q.db.Exec(ctx, addActivitySite, arg.ActivityID, arg.SiteID)
+	return err
+}
+
 const createActivity = `-- name: CreateActivity :one
 INSERT INTO activities (organisation_id, name, description, min_instructors, preferred_instructors, max_participants)
 VALUES ($1, $2, $3, $4, $5, $6)
@@ -102,6 +116,40 @@ func (q *Queries) ListActivities(ctx context.Context, organisationID uuid.UUID) 
 	return items, nil
 }
 
+const listActivitiesBySite = `-- name: ListActivitiesBySite :many
+SELECT a.id, a.name, a.description
+FROM activities a
+JOIN activity_sites ast ON ast.activity_id = a.id
+WHERE ast.site_id = $1
+ORDER BY a.name
+`
+
+type ListActivitiesBySiteRow struct {
+	ID          uuid.UUID `json:"id"`
+	Name        string    `json:"name"`
+	Description *string   `json:"description"`
+}
+
+func (q *Queries) ListActivitiesBySite(ctx context.Context, siteID uuid.UUID) ([]ListActivitiesBySiteRow, error) {
+	rows, err := q.db.Query(ctx, listActivitiesBySite, siteID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListActivitiesBySiteRow
+	for rows.Next() {
+		var i ListActivitiesBySiteRow
+		if err := rows.Scan(&i.ID, &i.Name, &i.Description); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listActivitiesPublic = `-- name: ListActivitiesPublic :many
 SELECT id, name, description FROM activities WHERE organisation_id = $1 ORDER BY name
 `
@@ -130,6 +178,54 @@ func (q *Queries) ListActivitiesPublic(ctx context.Context, organisationID uuid.
 		return nil, err
 	}
 	return items, nil
+}
+
+const listSitesForActivity = `-- name: ListSitesForActivity :many
+SELECT s.id, s.organisation_id, s.name, s.address, s.created_at
+FROM sites s
+JOIN activity_sites ast ON ast.site_id = s.id
+WHERE ast.activity_id = $1
+ORDER BY s.name
+`
+
+func (q *Queries) ListSitesForActivity(ctx context.Context, activityID uuid.UUID) ([]Site, error) {
+	rows, err := q.db.Query(ctx, listSitesForActivity, activityID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Site
+	for rows.Next() {
+		var i Site
+		if err := rows.Scan(
+			&i.ID,
+			&i.OrganisationID,
+			&i.Name,
+			&i.Address,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const removeActivitySite = `-- name: RemoveActivitySite :exec
+DELETE FROM activity_sites WHERE activity_id = $1 AND site_id = $2
+`
+
+type RemoveActivitySiteParams struct {
+	ActivityID uuid.UUID `json:"activity_id"`
+	SiteID     uuid.UUID `json:"site_id"`
+}
+
+func (q *Queries) RemoveActivitySite(ctx context.Context, arg RemoveActivitySiteParams) error {
+	_, err := q.db.Exec(ctx, removeActivitySite, arg.ActivityID, arg.SiteID)
+	return err
 }
 
 const updateActivity = `-- name: UpdateActivity :one

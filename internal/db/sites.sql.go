@@ -92,6 +92,35 @@ func (q *Queries) ListSites(ctx context.Context, organisationID uuid.UUID) ([]Si
 	return items, nil
 }
 
+const listSitesPublic = `-- name: ListSitesPublic :many
+SELECT id, name FROM sites WHERE organisation_id = $1 ORDER BY name
+`
+
+type ListSitesPublicRow struct {
+	ID   uuid.UUID `json:"id"`
+	Name string    `json:"name"`
+}
+
+func (q *Queries) ListSitesPublic(ctx context.Context, organisationID uuid.UUID) ([]ListSitesPublicRow, error) {
+	rows, err := q.db.Query(ctx, listSitesPublic, organisationID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListSitesPublicRow
+	for rows.Next() {
+		var i ListSitesPublicRow
+		if err := rows.Scan(&i.ID, &i.Name); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const updateSite = `-- name: UpdateSite :one
 UPDATE sites SET name = $2, address = $3 WHERE id = $1 RETURNING id, organisation_id, name, address, created_at
 `

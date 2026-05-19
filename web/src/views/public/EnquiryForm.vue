@@ -1,11 +1,14 @@
 <script setup>
-import { ref, reactive, onMounted } from 'vue'
+import { ref, reactive, computed, watch, onMounted } from 'vue'
 import client from '@/api/client.js'
 
 const submitted = ref(false)
 const loading = ref(false)
 const error = ref('')
-const activities = ref([])
+const sites = ref([])
+const allActivities = ref([])
+const siteActivities = ref([])
+const loadingSiteActivities = ref(false)
 const formInfo = ref(null)
 
 const SECTIONS = ['Squirrels', 'Beavers', 'Cubs', 'Scouts', 'Explorers', 'Network', 'Other']
@@ -17,6 +20,7 @@ const form = reactive({
   group_name: '',
   section: '',
   participant_count: '',
+  site_id: '',
   activity_ids: [],
   requested_date: '',
   preferred_time: '',
@@ -24,13 +28,31 @@ const form = reactive({
   notes: '',
 })
 
+const activities = computed(() => form.site_id ? siteActivities.value : allActivities.value)
+
+watch(() => form.site_id, async (siteID) => {
+  form.activity_ids = []
+  if (!siteID) return
+  loadingSiteActivities.value = true
+  try {
+    const { data } = await client.get('/activities', { params: { site_id: siteID } })
+    siteActivities.value = data ?? []
+  } catch {
+    siteActivities.value = []
+  } finally {
+    loadingSiteActivities.value = false
+  }
+})
+
 onMounted(async () => {
   try {
-    const [activitiesRes, settingsRes] = await Promise.all([
+    const [activitiesRes, sitesRes, settingsRes] = await Promise.all([
       client.get('/activities'),
+      client.get('/sites'),
       client.get('/settings'),
     ])
-    activities.value = activitiesRes.data ?? []
+    allActivities.value = activitiesRes.data ?? []
+    sites.value = sitesRes.data ?? []
     formInfo.value = settingsRes.data?.enquiry_form_info ?? null
   } catch {
     // Non-fatal — form still works without these
@@ -45,6 +67,7 @@ async function submit() {
       ...form,
       participant_count: Number(form.participant_count),
       section: form.section || null,
+      site_id: form.site_id || null,
     })
     submitted.value = true
   } catch {
@@ -165,11 +188,34 @@ async function submit() {
       <fieldset class="space-y-4">
         <legend class="text-sm font-semibold text-gray-900 uppercase tracking-wide">Activity & scheduling</legend>
 
-        <div v-if="activities.length">
+        <!-- Site selector -->
+        <div v-if="sites.length">
+          <label for="site_id" class="block text-sm font-medium text-gray-700 mb-1">
+            Site
+          </label>
+          <select
+            id="site_id"
+            v-model="form.site_id"
+            required
+            class="w-full px-3 py-2 border border-gray-300 rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-gray-900"
+          >
+            <option value="">Select a site…</option>
+            <option v-for="s in sites" :key="s.id" :value="s.id">{{ s.name }}</option>
+          </select>
+        </div>
+
+        <!-- Activities (filtered by site when one is selected) -->
+        <div v-if="form.site_id && loadingSiteActivities" class="text-sm text-gray-400">
+          Loading activities…
+        </div>
+        <div v-else-if="activities.length">
           <p class="block text-sm font-medium text-gray-700 mb-2">
             Activities <span class="text-gray-400 font-normal">(select all that apply)</span>
           </p>
-          <div class="space-y-2">
+          <div v-if="form.site_id && activities.length === 0" class="text-sm text-gray-500">
+            No activities are available at this site.
+          </div>
+          <div v-else class="space-y-2">
             <label
               v-for="a in activities"
               :key="a.id"

@@ -3,18 +3,30 @@ import { ref, onMounted } from 'vue'
 import client from '@/api/client.js'
 
 const activities = ref([])
+const sites = ref([])
 const loading = ref(true)
 const editing = ref(null)
 const saving = ref(false)
+const activitySites = ref({})
 
 onMounted(async () => {
   try {
-    const { data } = await client.get('/admin/activities')
-    activities.value = data
+    const [{ data: activitiesData }, { data: sitesData }] = await Promise.all([
+      client.get('/admin/activities'),
+      client.get('/admin/sites'),
+    ])
+    activities.value = activitiesData
+    sites.value = sitesData
+    await Promise.all(activitiesData.map(a => loadActivitySites(a.id)))
   } finally {
     loading.value = false
   }
 })
+
+async function loadActivitySites(activityID) {
+  const { data } = await client.get(`/admin/activities/${activityID}/sites`)
+  activitySites.value[activityID] = data
+}
 
 function startEdit(activity) {
   editing.value = { ...activity }
@@ -49,10 +61,24 @@ async function saveNew() {
   try {
     const { data } = await client.post('/admin/activities', newActivity.value)
     activities.value.push(data)
+    activitySites.value[data.id] = []
     newActivity.value = null
   } finally {
     saving.value = false
   }
+}
+
+function siteLinked(activityID, siteID) {
+  return (activitySites.value[activityID] ?? []).some(s => s.id === siteID)
+}
+
+async function toggleSite(activityID, siteID, linked) {
+  if (linked) {
+    await client.delete(`/admin/activities/${activityID}/sites/${siteID}`)
+  } else {
+    await client.post(`/admin/activities/${activityID}/sites/${siteID}`)
+  }
+  await loadActivitySites(activityID)
 }
 </script>
 
@@ -166,6 +192,24 @@ async function saveNew() {
               </p>
             </div>
             <button @click="startEdit(activity)" class="text-xs text-gray-400 hover:text-gray-900">Edit</button>
+          </div>
+
+          <!-- Sites -->
+          <div v-if="sites.length" class="mt-4 pt-4 border-t border-gray-100">
+            <p class="text-xs font-medium text-gray-500 mb-2">Available at</p>
+            <div class="flex flex-wrap gap-2">
+              <button
+                v-for="site in sites"
+                :key="site.id"
+                @click="toggleSite(activity.id, site.id, siteLinked(activity.id, site.id))"
+                :class="siteLinked(activity.id, site.id)
+                  ? 'bg-gray-900 text-white'
+                  : 'bg-white text-gray-600 border border-gray-300 hover:border-gray-900'"
+                class="text-xs px-3 py-1 rounded-full transition-colors"
+              >
+                {{ site.name }}
+              </button>
+            </div>
           </div>
         </template>
       </div>

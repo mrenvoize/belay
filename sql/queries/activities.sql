@@ -21,3 +21,23 @@ SET name = $2,
     max_participants = $6
 WHERE id = $1
 RETURNING *;
+
+-- name: ListActivitiesBySite :many
+SELECT a.id, a.name, a.description
+FROM activities a
+JOIN activity_sites ast ON ast.activity_id = a.id
+WHERE ast.site_id = $1
+ORDER BY a.name;
+
+-- name: ListSitesForActivity :many
+SELECT s.*
+FROM sites s
+JOIN activity_sites ast ON ast.site_id = s.id
+WHERE ast.activity_id = $1
+ORDER BY s.name;
+
+-- name: AddActivitySite :exec
+INSERT INTO activity_sites (activity_id, site_id) VALUES ($1, $2) ON CONFLICT DO NOTHING;
+
+-- name: RemoveActivitySite :exec
+DELETE FROM activity_sites WHERE activity_id = $1 AND site_id = $2;

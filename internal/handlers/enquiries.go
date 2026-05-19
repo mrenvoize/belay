@@ -31,7 +31,13 @@ func (h *Handler) runCanvass(ctx context.Context, enquiry db.Enquiry) error {
 	}
 
 	var instructors []db.Instructor
-	if len(activityIDs) > 0 {
+	if len(activityIDs) > 0 && enquiry.SiteID.Valid {
+		instructors, err = h.q.GetQualifiedInstructorsForActivityAtSite(ctx, db.GetQualifiedInstructorsForActivityAtSiteParams{
+			Column1:        activityIDs,
+			OrganisationID: enquiry.OrganisationID,
+			SiteID:         enquiry.SiteID.UUID,
+		})
+	} else if len(activityIDs) > 0 {
 		instructors, err = h.q.GetQualifiedInstructorsForActivities(ctx, db.GetQualifiedInstructorsForActivitiesParams{
 			Column1:        activityIDs,
 			OrganisationID: enquiry.OrganisationID,
@@ -124,6 +130,7 @@ func (h *Handler) CreateEnquiry(w http.ResponseWriter, r *http.Request) {
 		ActivityIDs      []string `json:"activity_ids"`
 		Notes            *string  `json:"notes"`
 		Section          *string  `json:"section"`
+		SiteID           *string  `json:"site_id"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil ||
 		body.ContactName == "" || body.ContactEmail == "" || body.GroupName == "" ||
@@ -141,6 +148,12 @@ func (h *Handler) CreateEnquiry(w http.ResponseWriter, r *http.Request) {
 		combined := time.Date(t.Year(), t.Month(), t.Day(), pt.Hour(), pt.Minute(), 0, 0, time.UTC)
 		slotStart = pgtype.Timestamptz{Time: combined, Valid: true}
 	}
+	var enquirySiteID uuid.NullUUID
+	if body.SiteID != nil && *body.SiteID != "" {
+		if sid, err := uuid.Parse(*body.SiteID); err == nil {
+			enquirySiteID = uuid.NullUUID{UUID: sid, Valid: true}
+		}
+	}
 	enquiry, err := h.q.CreateEnquiry(r.Context(), db.CreateEnquiryParams{
 		OrganisationID:   org.ID,
 		ContactName:      body.ContactName,
@@ -153,6 +166,7 @@ func (h *Handler) CreateEnquiry(w http.ResponseWriter, r *http.Request) {
 		DateFlexible:     body.DateFlexible,
 		Notes:            body.Notes,
 		Section:          body.Section,
+		SiteID:           enquirySiteID,
 	})
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to create enquiry")
@@ -169,6 +183,7 @@ func (h *Handler) CreateEnquiry(w http.ResponseWriter, r *http.Request) {
 		if _, err := h.q.AddEnquiryActivity(r.Context(), db.AddEnquiryActivityParams{
 			EnquiryID:        enquiry.ID,
 			ActivityID:       activityID,
+			SiteID:           enquirySiteID,
 			ParticipantCount: body.ParticipantCount,
 			StartTime:        slotStart,
 		}); err != nil {
@@ -216,6 +231,23 @@ func (h *Handler) ListPublicActivities(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if siteIDStr := r.URL.Query().Get("site_id"); siteIDStr != "" {
+		siteID, err := uuid.Parse(siteIDStr)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "invalid site_id")
+			return
+		}
+		rows, err := h.q.ListActivitiesBySite(r.Context(), siteID)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "failed to list activities")
+			return
+		}
+		if rows == nil {
+			rows = []db.ListActivitiesBySiteRow{}
+		}
+		writeJSON(w, http.StatusOK, rows)
+		return
+	}
 	activities, err := h.q.ListActivitiesPublic(r.Context(), orgID)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to list activities")
@@ -225,6 +257,22 @@ func (h *Handler) ListPublicActivities(w http.ResponseWriter, r *http.Request) {
 		activities = []db.ListActivitiesPublicRow{}
 	}
 	writeJSON(w, http.StatusOK, activities)
+}
+
+func (h *Handler) ListPublicSites(w http.ResponseWriter, r *http.Request) {
+	orgID, ok := h.resolveOrgID(w, r)
+	if !ok {
+		return
+	}
+	sites, err := h.q.ListSitesPublic(r.Context(), orgID)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to list sites")
+		return
+	}
+	if sites == nil {
+		sites = []db.ListSitesPublicRow{}
+	}
+	writeJSON(w, http.StatusOK, sites)
 }
 
 // --- Admin ---

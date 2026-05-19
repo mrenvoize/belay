@@ -64,6 +64,34 @@ DELETE FROM instructor_qualifications WHERE instructor_id = $1 AND activity_id =
 SELECT * FROM instructor_qualifications
 WHERE instructor_id = $1 AND activity_id = $2;
 
+-- name: AddInstructorActivitySite :exec
+INSERT INTO instructor_activity_sites (instructor_id, activity_id, site_id)
+VALUES ($1, $2, $3)
+ON CONFLICT DO NOTHING;
+
+-- name: RemoveInstructorActivitySite :exec
+DELETE FROM instructor_activity_sites
+WHERE instructor_id = $1 AND activity_id = $2 AND site_id = $3;
+
+-- name: ListInstructorActivitySites :many
+SELECT ias.activity_id, ias.site_id, s.name AS site_name, a.name AS activity_name
+FROM instructor_activity_sites ias
+JOIN sites s ON s.id = ias.site_id
+JOIN activities a ON a.id = ias.activity_id
+WHERE ias.instructor_id = $1
+ORDER BY a.name, s.name;
+
+-- name: GetQualifiedInstructorsForActivityAtSite :many
+SELECT DISTINCT i.*
+FROM instructors i
+JOIN instructor_qualifications iq ON iq.instructor_id = i.id
+JOIN instructor_activity_sites ias ON ias.instructor_id = i.id
+    AND ias.activity_id = iq.activity_id
+    AND ias.site_id = $3
+WHERE iq.activity_id = ANY($1::uuid[])
+  AND i.active = true
+  AND i.organisation_id = $2;
+
 -- name: GetQualificationsForEnquiryRespondents :many
 -- Returns qualifications for all instructors who responded 'available' to this enquiry.
 SELECT iq.*

@@ -50,6 +50,7 @@ func NewRouter(pool *pgxpool.Pool, cfg *config.Config) http.Handler {
 	r.Get("/auth/verify/{token}", h.VerifyToken)
 	r.Post("/auth/logout", h.Logout)
 	r.Get("/settings", h.GetPublicSettings)
+	r.Get("/sites", h.ListPublicSites)
 	r.Get("/activities", h.ListPublicActivities)
 	r.Post("/enquiries", h.CreateEnquiry)
 	r.Get("/poll/{token}", h.GetPoll)
@@ -75,6 +76,9 @@ func NewRouter(pool *pgxpool.Pool, cfg *config.Config) http.Handler {
 		r.Get("/admin/activities", h.ListActivities)
 		r.Post("/admin/activities", h.CreateActivity)
 		r.Put("/admin/activities/{id}", h.UpdateActivity)
+		r.Get("/admin/activities/{id}/sites", h.ListActivitySites)
+		r.Post("/admin/activities/{id}/sites/{site_id}", h.AddActivitySite)
+		r.Delete("/admin/activities/{id}/sites/{site_id}", h.RemoveActivitySite)
 
 		r.Get("/admin/instructors", h.ListInstructors)
 		r.Post("/admin/instructors", h.CreateInstructor)
@@ -83,6 +87,8 @@ func NewRouter(pool *pgxpool.Pool, cfg *config.Config) http.Handler {
 		r.Delete("/admin/instructors/{id}", h.DeactivateInstructor)
 		r.Put("/admin/instructors/{id}/qualifications/{activity_id}", h.UpsertQualification)
 		r.Delete("/admin/instructors/{id}/qualifications/{activity_id}", h.DeleteQualification)
+		r.Post("/admin/instructors/{id}/qualifications/{activity_id}/sites/{site_id}", h.AddInstructorActivitySite)
+		r.Delete("/admin/instructors/{id}/qualifications/{activity_id}/sites/{site_id}", h.RemoveInstructorActivitySite)
 
 		r.Get("/admin/settings", h.GetOrgSettings)
 		r.Put("/admin/settings", h.UpdateOrgSettings)

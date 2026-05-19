@@ -20,6 +20,11 @@ type Activity struct {
 	CreatedAt            pgtype.Timestamptz `json:"created_at"`
 }
 
+type ActivitySite struct {
+	ActivityID uuid.UUID `json:"activity_id"`
+	SiteID     uuid.UUID `json:"site_id"`
+}
+
 type AvailabilityPoll struct {
 	ID           uuid.UUID          `json:"id"`
 	EnquiryID    uuid.UUID          `json:"enquiry_id"`
@@ -82,6 +87,7 @@ type Enquiry struct {
 	PreferredTime    *string            `json:"preferred_time"`
 	DateFlexible     bool               `json:"date_flexible"`
 	Section          *string            `json:"section"`
+	SiteID           uuid.NullUUID      `json:"site_id"`
 }
 
 type EnquiryActivity struct {
@@ -104,6 +110,12 @@ type Instructor struct {
 	NotificationChannel string             `json:"notification_channel"`
 	Active              bool               `json:"active"`
 	CreatedAt           pgtype.Timestamptz `json:"created_at"`
+}
+
+type InstructorActivitySite struct {
+	InstructorID uuid.UUID `json:"instructor_id"`
+	ActivityID   uuid.UUID `json:"activity_id"`
+	SiteID       uuid.UUID `json:"site_id"`
 }
 
 type InstructorCalendarToken struct {

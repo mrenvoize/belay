@@ -21,6 +21,8 @@ const form = reactive({
 
 const qualifications = ref([])
 const activities = ref([])
+const sites = ref([])
+const instructorActivitySites = ref([])
 const qualSaving = ref(false)
 const qualError = ref('')
 const newQual = reactive({ activity_id: '', level: 'supervising', qualified_at: '', expires_at: '' })
@@ -33,13 +35,20 @@ const availableActivities = computed(() =>
   activities.value.filter(a => !qualifications.value.some(q => q.activity_id === a.id))
 )
 
+function instructorSitesForActivity(activityID) {
+  return instructorActivitySites.value
+    .filter(ias => ias.activity_id === activityID)
+    .map(ias => ias.site_id)
+}
+
 onMounted(async () => {
   if (!isEdit.value) return
   loading.value = true
   try {
-    const [detailRes, activitiesRes] = await Promise.all([
+    const [detailRes, activitiesRes, sitesRes] = await Promise.all([
       client.get(`/admin/instructors/${route.params.id}`),
       client.get('/admin/activities'),
+      client.get('/admin/sites'),
     ])
     const data = detailRes.data
     Object.assign(form, {
@@ -50,11 +59,19 @@ onMounted(async () => {
       notification_channel: data.notification_channel,
     })
     qualifications.value = data.qualifications ?? []
+    instructorActivitySites.value = data.activity_sites ?? []
     activities.value = activitiesRes.data ?? []
+    sites.value = sitesRes.data ?? []
   } finally {
     loading.value = false
   }
 })
+
+async function reloadInstructor() {
+  const { data } = await client.get(`/admin/instructors/${route.params.id}`)
+  qualifications.value = data.qualifications ?? []
+  instructorActivitySites.value = data.activity_sites ?? []
+}
 
 async function submit() {
   error.value = ''
@@ -86,8 +103,7 @@ async function addQualification() {
         expires_at: newQual.expires_at || undefined,
       }
     )
-    const { data } = await client.get(`/admin/instructors/${route.params.id}`)
-    qualifications.value = data.qualifications ?? []
+    await reloadInstructor()
     Object.assign(newQual, { activity_id: '', level: 'supervising', qualified_at: '', expires_at: '' })
   } catch (e) {
     qualError.value = e.response?.data?.error ?? 'Failed to save qualification.'
@@ -98,7 +114,7 @@ async function addQualification() {
 
 async function removeQualification(activityId) {
   await client.delete(`/admin/instructors/${route.params.id}/qualifications/${activityId}`)
-  qualifications.value = qualifications.value.filter(q => q.activity_id !== activityId)
+  await reloadInstructor()
 }
 
 function startEdit(q) {
@@ -119,8 +135,7 @@ async function saveEdit(activityId) {
       `/admin/instructors/${route.params.id}/qualifications/${activityId}`,
       { level: editForm.level, qualified_at: editForm.qualified_at, expires_at: editForm.expires_at || undefined }
     )
-    const { data } = await client.get(`/admin/instructors/${route.params.id}`)
-    qualifications.value = data.qualifications ?? []
+    await reloadInstructor()
     editingQual.value = null
   } catch (e) {
     qualError.value = e.response?.data?.error ?? 'Failed to save qualification.'
@@ -149,14 +164,22 @@ async function saveRenew(q) {
       `/admin/instructors/${route.params.id}/qualifications/${q.activity_id}`,
       { level: q.level, qualified_at: q.qualified_at, expires_at: renewExpiresAt.value }
     )
-    const { data } = await client.get(`/admin/instructors/${route.params.id}`)
-    qualifications.value = data.qualifications ?? []
+    await reloadInstructor()
     renewingQual.value = null
   } catch (e) {
     qualError.value = e.response?.data?.error ?? 'Failed to renew qualification.'
   } finally {
     qualSaving.value = false
   }
+}
+
+async function toggleActivitySite(activityID, siteID, linked) {
+  if (linked) {
+    await client.delete(`/admin/instructors/${route.params.id}/qualifications/${activityID}/sites/${siteID}`)
+  } else {
+    await client.post(`/admin/instructors/${route.params.id}/qualifications/${activityID}/sites/${siteID}`)
+  }
+  await reloadInstructor()
 }
 
 function levelLabel(level) {
@@ -262,19 +285,39 @@ function levelLabel(level) {
             class="bg-white border border-gray-200 rounded-lg text-sm"
           >
             <!-- View row -->
-            <div v-if="editingQual !== q.activity_id && renewingQual !== q.activity_id" class="flex items-center justify-between px-4 py-3">
-              <div>
-                <span class="font-medium text-gray-900">{{ q.activity_name }}</span>
-                <span class="ml-2 text-xs font-medium px-1.5 py-0.5 rounded bg-gray-100 text-gray-600">
-                  {{ levelLabel(q.level) }}
-                </span>
-                <span class="ml-2 text-gray-500">from {{ q.qualified_at }}</span>
-                <span v-if="q.expires_at" class="text-gray-400"> · expires {{ q.expires_at }}</span>
+            <div v-if="editingQual !== q.activity_id && renewingQual !== q.activity_id">
+              <div class="flex items-center justify-between px-4 py-3">
+                <div>
+                  <span class="font-medium text-gray-900">{{ q.activity_name }}</span>
+                  <span class="ml-2 text-xs font-medium px-1.5 py-0.5 rounded bg-gray-100 text-gray-600">
+                    {{ levelLabel(q.level) }}
+                  </span>
+                  <span class="ml-2 text-gray-500">from {{ q.qualified_at }}</span>
+                  <span v-if="q.expires_at" class="text-gray-400"> · expires {{ q.expires_at }}</span>
+                </div>
+                <div class="flex items-center gap-3 ml-4 shrink-0">
+                  <button class="text-xs text-blue-600 hover:text-blue-800" @click="startEdit(q)">Edit</button>
+                  <button class="text-xs text-green-600 hover:text-green-800" @click="startRenew(q)">Renew</button>
+                  <button class="text-xs text-red-500 hover:text-red-700" @click="removeQualification(q.activity_id)">Remove</button>
+                </div>
               </div>
-              <div class="flex items-center gap-3 ml-4 shrink-0">
-                <button class="text-xs text-blue-600 hover:text-blue-800" @click="startEdit(q)">Edit</button>
-                <button class="text-xs text-green-600 hover:text-green-800" @click="startRenew(q)">Renew</button>
-                <button class="text-xs text-red-500 hover:text-red-700" @click="removeQualification(q.activity_id)">Remove</button>
+
+              <!-- Site toggles for this qualification -->
+              <div v-if="sites.length" class="px-4 pb-3 border-t border-gray-50 pt-2">
+                <p class="text-xs text-gray-400 mb-1.5">Sites</p>
+                <div class="flex flex-wrap gap-1.5">
+                  <button
+                    v-for="site in sites"
+                    :key="site.id"
+                    @click="toggleActivitySite(q.activity_id, site.id, instructorSitesForActivity(q.activity_id).includes(site.id))"
+                    :class="instructorSitesForActivity(q.activity_id).includes(site.id)
+                      ? 'bg-gray-900 text-white'
+                      : 'bg-white text-gray-500 border border-gray-300 hover:border-gray-900'"
+                    class="text-xs px-2.5 py-0.5 rounded-full transition-colors"
+                  >
+                    {{ site.name }}
+                  </button>
+                </div>
               </div>
             </div>
 

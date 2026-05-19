@@ -12,6 +12,23 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const addInstructorActivitySite = `-- name: AddInstructorActivitySite :exec
+INSERT INTO instructor_activity_sites (instructor_id, activity_id, site_id)
+VALUES ($1, $2, $3)
+ON CONFLICT DO NOTHING
+`
+
+type AddInstructorActivitySiteParams struct {
+	InstructorID uuid.UUID `json:"instructor_id"`
+	ActivityID   uuid.UUID `json:"activity_id"`
+	SiteID       uuid.UUID `json:"site_id"`
+}
+
+func (q *Queries) AddInstructorActivitySite(ctx context.Context, arg AddInstructorActivitySiteParams) error {
+	_, err := q.db.Exec(ctx, addInstructorActivitySite, arg.InstructorID, arg.ActivityID, arg.SiteID)
+	return err
+}
+
 const createInstructor = `-- name: CreateInstructor :one
 INSERT INTO instructors (
     organisation_id, name, email, phone, telegram_chat_id, notification_channel
@@ -322,6 +339,95 @@ func (q *Queries) GetQualifiedInstructorsForActivities(ctx context.Context, arg 
 	return items, nil
 }
 
+const getQualifiedInstructorsForActivityAtSite = `-- name: GetQualifiedInstructorsForActivityAtSite :many
+SELECT DISTINCT i.id, i.organisation_id, i.name, i.email, i.phone, i.telegram_chat_id, i.notification_channel, i.active, i.created_at
+FROM instructors i
+JOIN instructor_qualifications iq ON iq.instructor_id = i.id
+JOIN instructor_activity_sites ias ON ias.instructor_id = i.id
+    AND ias.activity_id = iq.activity_id
+    AND ias.site_id = $3
+WHERE iq.activity_id = ANY($1::uuid[])
+  AND i.active = true
+  AND i.organisation_id = $2
+`
+
+type GetQualifiedInstructorsForActivityAtSiteParams struct {
+	Column1        []uuid.UUID `json:"column_1"`
+	OrganisationID uuid.UUID   `json:"organisation_id"`
+	SiteID         uuid.UUID   `json:"site_id"`
+}
+
+func (q *Queries) GetQualifiedInstructorsForActivityAtSite(ctx context.Context, arg GetQualifiedInstructorsForActivityAtSiteParams) ([]Instructor, error) {
+	rows, err := q.db.Query(ctx, getQualifiedInstructorsForActivityAtSite, arg.Column1, arg.OrganisationID, arg.SiteID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Instructor
+	for rows.Next() {
+		var i Instructor
+		if err := rows.Scan(
+			&i.ID,
+			&i.OrganisationID,
+			&i.Name,
+			&i.Email,
+			&i.Phone,
+			&i.TelegramChatID,
+			&i.NotificationChannel,
+			&i.Active,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listInstructorActivitySites = `-- name: ListInstructorActivitySites :many
+SELECT ias.activity_id, ias.site_id, s.name AS site_name, a.name AS activity_name
+FROM instructor_activity_sites ias
+JOIN sites s ON s.id = ias.site_id
+JOIN activities a ON a.id = ias.activity_id
+WHERE ias.instructor_id = $1
+ORDER BY a.name, s.name
+`
+
+type ListInstructorActivitySitesRow struct {
+	ActivityID   uuid.UUID `json:"activity_id"`
+	SiteID       uuid.UUID `json:"site_id"`
+	SiteName     string    `json:"site_name"`
+	ActivityName string    `json:"activity_name"`
+}
+
+func (q *Queries) ListInstructorActivitySites(ctx context.Context, instructorID uuid.UUID) ([]ListInstructorActivitySitesRow, error) {
+	rows, err := q.db.Query(ctx, listInstructorActivitySites, instructorID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListInstructorActivitySitesRow
+	for rows.Next() {
+		var i ListInstructorActivitySitesRow
+		if err := rows.Scan(
+			&i.ActivityID,
+			&i.SiteID,
+			&i.SiteName,
+			&i.ActivityName,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listInstructors = `-- name: ListInstructors :many
 SELECT id, organisation_id, name, email, phone, telegram_chat_id, notification_channel, active, created_at FROM instructors
 WHERE organisation_id = $1
@@ -362,6 +468,22 @@ func (q *Queries) ListInstructors(ctx context.Context, arg ListInstructorsParams
 		return nil, err
 	}
 	return items, nil
+}
+
+const removeInstructorActivitySite = `-- name: RemoveInstructorActivitySite :exec
+DELETE FROM instructor_activity_sites
+WHERE instructor_id = $1 AND activity_id = $2 AND site_id = $3
+`
+
+type RemoveInstructorActivitySiteParams struct {
+	InstructorID uuid.UUID `json:"instructor_id"`
+	ActivityID   uuid.UUID `json:"activity_id"`
+	SiteID       uuid.UUID `json:"site_id"`
+}
+
+func (q *Queries) RemoveInstructorActivitySite(ctx context.Context, arg RemoveInstructorActivitySiteParams) error {
+	_, err := q.db.Exec(ctx, removeInstructorActivitySite, arg.InstructorID, arg.ActivityID, arg.SiteID)
+	return err
 }
 
 const updateInstructor = `-- name: UpdateInstructor :one
