@@ -1,6 +1,7 @@
 <script setup>
 import { ref, computed, onMounted } from 'vue'
 import client from '@/api/client.js'
+import { formatDate } from '@/utils/date.js'
 
 const qualifications = ref([])
 const activities = ref([])
@@ -45,9 +46,10 @@ function expiryBadgeClass(q) {
 function expiryLabel(q) {
   if (!q.expires_at) return null
   const status = expiryStatus(q)
-  if (status === 'expired') return `Expired ${q.expires_at}`
-  if (status === 'expiring') return `Expires ${q.expires_at}`
-  return `Valid until ${q.expires_at}`
+  const d = formatDate(q.expires_at)
+  if (status === 'expired') return `Expired ${d}`
+  if (status === 'expiring') return `Expires ${d}`
+  return `Valid until ${d}`
 }
 
 function levelLabel(level) {
@@ -77,7 +79,7 @@ function levelLabel(level) {
               <span class="ml-2 text-xs font-medium px-1.5 py-0.5 rounded bg-gray-100 text-gray-600">
                 {{ levelLabel(q.level) }}
               </span>
-              <span class="ml-2 text-gray-500">from {{ q.qualified_at }}</span>
+              <span class="ml-2 text-gray-500">from {{ formatDate(q.qualified_at) }}</span>
             </div>
             <div v-if="q.expires_at" :class="['text-xs font-medium px-2 py-0.5 rounded', expiryBadgeClass(q)]">
               {{ expiryLabel(q) }}

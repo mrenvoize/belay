@@ -2,6 +2,7 @@
 import { ref, onMounted, computed, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import client from '@/api/client.js'
+import { formatDate, formatTime } from '@/utils/date.js'
 
 const route = useRoute()
 const enquiry = ref(null)
@@ -238,7 +239,7 @@ async function removeAssignment(assignmentId) {
 const slotName = computed(() => {
   const map = {}
   for (const slot of (enquiry.value?.activities ?? [])) {
-    map[slot.id] = slot.activity_name + (slot.start_time ? ` · ${slot.start_time.slice(0, 16).replace('T', ' ')}` : '')
+    map[slot.id] = slot.activity_name + (slot.start_time ? ` · ${formatTime(slot.start_time)}` : '')
   }
   return map
 })
@@ -278,7 +279,7 @@ const pollStatusColour = {
         <div>
           <h1 class="text-2xl font-semibold text-gray-900">{{ enquiry.group_name }}</h1>
           <p class="text-sm text-gray-500 mt-1">
-            {{ enquiry.requested_date }}
+            {{ formatDate(enquiry.requested_date) }}
             <span v-if="enquiry.preferred_time"> at {{ enquiry.preferred_time }}</span>
             <span v-if="enquiry.date_flexible" class="ml-1 text-xs text-amber-600">(flexible)</span>
             · {{ enquiry.participant_count }} participants
@@ -330,7 +331,7 @@ const pollStatusColour = {
                     <p class="font-medium text-gray-900">{{ slot.activity_name }}</p>
                     <p class="text-xs text-gray-500 mt-0.5">
                       <span v-if="slot.site_name">{{ slot.site_name }} · </span>
-                      <span v-if="slot.start_time">{{ slot.start_time }} – {{ slot.end_time }} · </span>
+                      <span v-if="slot.start_time">{{ formatTime(slot.start_time) }} – {{ formatTime(slot.end_time) }} · </span>
                       {{ slot.participant_count }} participants
                     </p>
                   </div>
@@ -555,7 +556,7 @@ const pollStatusColour = {
                     class="w-full px-3 py-1.5 border border-gray-300 rounded text-sm focus:outline-none focus:ring-2 focus:ring-gray-900">
                     <option value="">Select…</option>
                     <option v-for="slot in enquiry.activities" :key="slot.id" :value="slot.id">
-                      {{ slot.activity_name }}{{ slot.start_time ? ' · ' + slot.start_time.slice(0, 16).replace('T', ' ') : '' }}
+                      {{ slot.activity_name }}{{ slot.start_time ? ' · ' + formatTime(slot.start_time) : '' }}
                     </option>
                   </select>
                 </div>

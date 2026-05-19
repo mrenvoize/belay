@@ -1,6 +1,7 @@
 <script setup>
 import { ref, computed, onMounted } from 'vue'
 import client from '@/api/client.js'
+import { formatDate, formatDateLong, formatTime } from '@/utils/date.js'
 
 const polls = ref([])
 const bookings = ref([])
@@ -150,16 +151,6 @@ function canUpgradeTo(poll, target) {
   return order[target] > order[current]
 }
 
-function formatDate(dateStr) {
-  return new Date(dateStr).toLocaleDateString('en-GB', {
-    weekday: 'long', year: 'numeric', month: 'long', day: 'numeric',
-  })
-}
-
-function formatTime(isoStr) {
-  if (!isoStr) return null
-  return new Date(isoStr).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })
-}
 </script>
 
 <template>
@@ -257,13 +248,13 @@ function formatTime(isoStr) {
               <div>
                 <p class="font-medium text-gray-900">{{ poll.group_name }}</p>
                 <p class="text-sm text-gray-500">
-                  {{ poll.requested_date }}
+                  {{ formatDate(poll.requested_date) }}
                   <span v-if="poll.preferred_time"> at {{ poll.preferred_time }}</span>
                 </p>
                 <p class="text-xs text-gray-400 mt-0.5">{{ poll.participant_count }} participants</p>
               </div>
               <div class="text-right text-xs text-gray-400 shrink-0">
-                Expires {{ new Date(poll.expires_at).toLocaleDateString() }}
+                Expires {{ formatDate(poll.expires_at.slice(0, 10)) }}
               </div>
             </div>
 
@@ -356,7 +347,7 @@ function formatTime(isoStr) {
             <div class="flex items-start justify-between gap-4">
               <div>
                 <p class="text-sm font-semibold text-gray-900">{{ booking.group_name }}</p>
-                <p class="text-sm text-gray-500 mt-0.5">{{ formatDate(booking.requested_date) }}</p>
+                <p class="text-sm text-gray-500 mt-0.5">{{ formatDateLong(booking.requested_date) }}</p>
                 <p class="text-xs text-gray-400 mt-0.5">{{ booking.participant_count }} participants</p>
               </div>
               <span class="text-xs bg-emerald-100 text-emerald-700 font-medium px-2 py-0.5 rounded-full shrink-0">

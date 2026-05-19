@@ -2,6 +2,7 @@
 import { ref, reactive, computed, onMounted, onUnmounted } from 'vue'
 import QRCode from 'qrcode'
 import client from '@/api/client.js'
+import { formatDate } from '@/utils/date.js'
 
 const loading = ref(true)
 const saving = ref(false)
@@ -32,9 +33,10 @@ function expiryBadgeClass(q) {
 function expiryLabel(q) {
   if (!q.expires_at) return null
   const s = expiryStatus(q)
-  if (s === 'expired') return `Expired ${q.expires_at}`
-  if (s === 'expiring') return `Expires ${q.expires_at}`
-  return `Valid until ${q.expires_at}`
+  const d = formatDate(q.expires_at)
+  if (s === 'expired') return `Expired ${d}`
+  if (s === 'expiring') return `Expires ${d}`
+  return `Valid until ${d}`
 }
 function levelLabel(level) {
   return { supervising: 'Supervising', basic: 'Basic', training: 'Training' }[level] ?? level
@@ -288,7 +290,7 @@ async function submit() {
             <span class="ml-2 text-xs font-medium px-1.5 py-0.5 rounded bg-gray-100 text-gray-600">
               {{ levelLabel(q.level) }}
             </span>
-            <span class="ml-2 text-gray-500">from {{ q.qualified_at }}</span>
+            <span class="ml-2 text-gray-500">from {{ formatDate(q.qualified_at) }}</span>
           </div>
           <div v-if="q.expires_at" :class="['text-xs font-medium px-2 py-0.5 rounded', expiryBadgeClass(q)]">
             {{ expiryLabel(q) }}

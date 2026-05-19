@@ -2,6 +2,7 @@
 import { ref, onMounted } from 'vue'
 import { RouterLink } from 'vue-router'
 import client from '@/api/client.js'
+import { formatDate } from '@/utils/date.js'
 
 const stats = ref({ new: 0, canvassing: 0, staffable: 0, confirmed: 0 })
 const recentEnquiries = ref([])
@@ -85,7 +86,7 @@ const statusColour = {
             >
               {{ enq.group_name }}
             </RouterLink>
-            <p class="text-xs text-gray-500">{{ enq.requested_date }} · {{ enq.participant_count }} participants</p>
+            <p class="text-xs text-gray-500">{{ formatDate(enq.requested_date) }} · {{ enq.participant_count }} participants</p>
           </div>
           <span :class="['text-xs font-medium px-2 py-0.5 rounded-full', statusColour[enq.status]]">
             {{ enq.status }}

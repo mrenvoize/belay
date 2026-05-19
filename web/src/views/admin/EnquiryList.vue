@@ -2,6 +2,7 @@
 import { ref, watch, onMounted } from 'vue'
 import { RouterLink } from 'vue-router'
 import client from '@/api/client.js'
+import { formatDate } from '@/utils/date.js'
 
 const enquiries = ref([])
 const loading = ref(true)
@@ -92,10 +93,10 @@ watch(statusFilter, load)
               </RouterLink>
             </td>
             <td class="px-5 py-3 text-gray-600 text-xs">{{ enq.activity_names.join(', ') || '—' }}</td>
-            <td class="px-5 py-3 text-gray-600">{{ enq.requested_date }}</td>
+            <td class="px-5 py-3 text-gray-600">{{ formatDate(enq.requested_date) }}</td>
             <td class="px-5 py-3 text-gray-600">{{ enq.participant_count }}</td>
             <td class="px-5 py-3 text-gray-600">{{ enq.contact_name }}</td>
-            <td class="px-5 py-3 text-gray-500 text-xs">{{ new Date(enq.created_at).toLocaleDateString() }}</td>
+            <td class="px-5 py-3 text-gray-500 text-xs">{{ formatDate(enq.created_at.slice(0, 10)) }}</td>
             <td class="px-5 py-3">
               <span :class="['text-xs font-medium px-2 py-0.5 rounded-full', statusColour[enq.status]]">
                 {{ enq.status }}

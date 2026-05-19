@@ -2,6 +2,7 @@
 import { ref, reactive, onMounted, computed } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import client from '@/api/client.js'
+import { formatDate } from '@/utils/date.js'
 
 const route = useRoute()
 const router = useRouter()
@@ -292,8 +293,8 @@ function levelLabel(level) {
                   <span class="ml-2 text-xs font-medium px-1.5 py-0.5 rounded bg-gray-100 text-gray-600">
                     {{ levelLabel(q.level) }}
                   </span>
-                  <span class="ml-2 text-gray-500">from {{ q.qualified_at }}</span>
-                  <span v-if="q.expires_at" class="text-gray-400"> · expires {{ q.expires_at }}</span>
+                  <span class="ml-2 text-gray-500">from {{ formatDate(q.qualified_at) }}</span>
+                  <span v-if="q.expires_at" class="text-gray-400"> · expires {{ formatDate(q.expires_at) }}</span>
                 </div>
                 <div class="flex items-center gap-3 ml-4 shrink-0">
                   <button class="text-xs text-blue-600 hover:text-blue-800" @click="startEdit(q)">Edit</button>
