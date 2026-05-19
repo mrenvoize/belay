@@ -64,7 +64,8 @@ FROM availability_polls ap
 JOIN enquiries e ON e.id = ap.enquiry_id
 LEFT JOIN availability_responses ar ON ar.poll_id = ap.id
 WHERE ap.instructor_id = $1
-  AND ap.status IN ('sent', 'pending')
+  AND ap.status IN ('sent', 'pending', 'responded')
+  AND e.status NOT IN ('confirmed', 'declined', 'cancelled')
 ORDER BY ap.expires_at;
 
 -- name: GetPollRespondentsForEnquiry :many
