@@ -223,6 +223,33 @@ func (q *Queries) GetBookingByEnquiry(ctx context.Context, enquiryID uuid.UUID) 
 	return i, err
 }
 
+const getDualSupervisionForBookingInstructorSlot = `-- name: GetDualSupervisionForBookingInstructorSlot :one
+SELECT id, booking_id, instructor_id, enquiry_activity_id_1, enquiry_activity_id_2, opted_in_at FROM dual_supervision_assignments
+WHERE booking_id = $1
+  AND instructor_id = $2
+  AND (enquiry_activity_id_1 = $3 OR enquiry_activity_id_2 = $3)
+`
+
+type GetDualSupervisionForBookingInstructorSlotParams struct {
+	BookingID          uuid.UUID `json:"booking_id"`
+	InstructorID       uuid.UUID `json:"instructor_id"`
+	EnquiryActivityID1 uuid.UUID `json:"enquiry_activity_id_1"`
+}
+
+func (q *Queries) GetDualSupervisionForBookingInstructorSlot(ctx context.Context, arg GetDualSupervisionForBookingInstructorSlotParams) (DualSupervisionAssignment, error) {
+	row := q.db.QueryRow(ctx, getDualSupervisionForBookingInstructorSlot, arg.BookingID, arg.InstructorID, arg.EnquiryActivityID1)
+	var i DualSupervisionAssignment
+	err := row.Scan(
+		&i.ID,
+		&i.BookingID,
+		&i.InstructorID,
+		&i.EnquiryActivityID1,
+		&i.EnquiryActivityID2,
+		&i.OptedInAt,
+	)
+	return i, err
+}
+
 const getDualSupervisionsByBooking = `-- name: GetDualSupervisionsByBooking :many
 SELECT id, booking_id, instructor_id, enquiry_activity_id_1, enquiry_activity_id_2, opted_in_at FROM dual_supervision_assignments WHERE booking_id = $1
 `
@@ -362,6 +389,71 @@ func (q *Queries) GetInstructorConfirmedBookings(ctx context.Context, instructor
 			&i.RequestedDate,
 			&i.GroupName,
 			&i.ParticipantCount,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const getInstructorTentativeSlots = `-- name: GetInstructorTentativeSlots :many
+SELECT
+  e.id AS enquiry_id,
+  ea.id AS slot_id,
+  ea.start_time,
+  ea.end_time,
+  ea.participant_count,
+  a.name AS activity_name,
+  COALESCE(s.name, '') AS site_name,
+  e.group_name
+FROM availability_responses ar
+JOIN availability_polls ap ON ap.id = ar.poll_id
+JOIN enquiries e ON e.id = ap.enquiry_id
+JOIN enquiry_activities ea ON ea.enquiry_id = e.id
+JOIN activities a ON a.id = ea.activity_id
+LEFT JOIN sites s ON s.id = ea.site_id
+WHERE ap.instructor_id = $1
+  AND ar.response IN ('available', 'maybe')
+  AND e.status NOT IN ('confirmed', 'declined', 'cancelled')
+  AND ea.start_time IS NOT NULL
+ORDER BY ea.start_time
+`
+
+type GetInstructorTentativeSlotsRow struct {
+	EnquiryID        uuid.UUID          `json:"enquiry_id"`
+	SlotID           uuid.UUID          `json:"slot_id"`
+	StartTime        pgtype.Timestamptz `json:"start_time"`
+	EndTime          pgtype.Timestamptz `json:"end_time"`
+	ParticipantCount int32              `json:"participant_count"`
+	ActivityName     string             `json:"activity_name"`
+	SiteName         string             `json:"site_name"`
+	GroupName        string             `json:"group_name"`
+}
+
+// Returns activity slots for enquiries where the instructor responded available/maybe
+// but the enquiry is not yet confirmed/declined/cancelled.
+func (q *Queries) GetInstructorTentativeSlots(ctx context.Context, instructorID uuid.UUID) ([]GetInstructorTentativeSlotsRow, error) {
+	rows, err := q.db.Query(ctx, getInstructorTentativeSlots, instructorID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []GetInstructorTentativeSlotsRow
+	for rows.Next() {
+		var i GetInstructorTentativeSlotsRow
+		if err := rows.Scan(
+			&i.EnquiryID,
+			&i.SlotID,
+			&i.StartTime,
+			&i.EndTime,
+			&i.ParticipantCount,
+			&i.ActivityName,
+			&i.SiteName,
+			&i.GroupName,
 		); err != nil {
 			return nil, err
 		}

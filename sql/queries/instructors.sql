@@ -63,3 +63,15 @@ DELETE FROM instructor_qualifications WHERE instructor_id = $1 AND activity_id =
 -- name: GetInstructorQualificationForActivity :one
 SELECT * FROM instructor_qualifications
 WHERE instructor_id = $1 AND activity_id = $2;
+
+-- name: GetQualificationsForEnquiryRespondents :many
+-- Returns qualifications for all instructors who responded 'available' to this enquiry.
+SELECT iq.*
+FROM instructor_qualifications iq
+WHERE iq.instructor_id = ANY(
+    SELECT ap.instructor_id
+    FROM availability_responses ar
+    JOIN availability_polls ap ON ap.id = ar.poll_id
+    WHERE ap.enquiry_id = $1
+      AND ar.response = 'available'
+);

@@ -53,6 +53,32 @@ JOIN availability_polls ap ON ap.id = ar.poll_id
 JOIN instructors i ON i.id = ap.instructor_id
 WHERE ap.enquiry_id = $1;
 
+-- name: GetActivePollsForInstructor :many
+SELECT ap.*, e.group_name, e.requested_date, e.preferred_time,
+       ar.response AS current_response,
+       ar.willing_to_dual_supervise AS current_dual_supervise
+FROM availability_polls ap
+JOIN enquiries e ON e.id = ap.enquiry_id
+LEFT JOIN availability_responses ar ON ar.poll_id = ap.id
+WHERE ap.instructor_id = $1
+  AND ap.status IN ('sent', 'pending')
+ORDER BY ap.expires_at;
+
+-- name: GetPollRespondentsForEnquiry :many
+SELECT i.name AS instructor_name, ap.status AS poll_status,
+       ar.response AS response
+FROM availability_polls ap
+JOIN instructors i ON i.id = ap.instructor_id
+LEFT JOIN availability_responses ar ON ar.poll_id = ap.id
+WHERE ap.enquiry_id = $1
+ORDER BY i.name;
+
+-- name: UpdateResponse :one
+UPDATE availability_responses
+SET response = $2, willing_to_dual_supervise = $3, notes = $4
+WHERE poll_id = $1
+RETURNING *;
+
 -- name: GetPollsExpiringWithin :many
 SELECT ap.*, i.name AS instructor_name, i.email AS instructor_email,
        i.notification_channel, i.telegram_chat_id

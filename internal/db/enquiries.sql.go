@@ -116,6 +116,39 @@ func (q *Queries) DeleteEnquiryActivity(ctx context.Context, id uuid.UUID) error
 	return err
 }
 
+const getActivityNamesForEnquiries = `-- name: GetActivityNamesForEnquiries :many
+SELECT ea.enquiry_id, a.name AS activity_name
+FROM enquiry_activities ea
+JOIN activities a ON a.id = ea.activity_id
+WHERE ea.enquiry_id = ANY($1::uuid[])
+ORDER BY ea.enquiry_id, a.name
+`
+
+type GetActivityNamesForEnquiriesRow struct {
+	EnquiryID    uuid.UUID `json:"enquiry_id"`
+	ActivityName string    `json:"activity_name"`
+}
+
+func (q *Queries) GetActivityNamesForEnquiries(ctx context.Context, dollar_1 []uuid.UUID) ([]GetActivityNamesForEnquiriesRow, error) {
+	rows, err := q.db.Query(ctx, getActivityNamesForEnquiries, dollar_1)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []GetActivityNamesForEnquiriesRow
+	for rows.Next() {
+		var i GetActivityNamesForEnquiriesRow
+		if err := rows.Scan(&i.EnquiryID, &i.ActivityName); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const getEnquiry = `-- name: GetEnquiry :one
 SELECT id, organisation_id, contact_name, contact_email, contact_phone, group_name, participant_count, requested_date, notes, status, created_at, updated_at, preferred_time, date_flexible FROM enquiries WHERE id = $1
 `

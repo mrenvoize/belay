@@ -239,6 +239,45 @@ func (q *Queries) GetQualificationsByInstructor(ctx context.Context, instructorI
 	return items, nil
 }
 
+const getQualificationsForEnquiryRespondents = `-- name: GetQualificationsForEnquiryRespondents :many
+SELECT iq.instructor_id, iq.activity_id, iq.level, iq.qualified_at, iq.expires_at
+FROM instructor_qualifications iq
+WHERE iq.instructor_id = ANY(
+    SELECT ap.instructor_id
+    FROM availability_responses ar
+    JOIN availability_polls ap ON ap.id = ar.poll_id
+    WHERE ap.enquiry_id = $1
+      AND ar.response = 'available'
+)
+`
+
+// Returns qualifications for all instructors who responded 'available' to this enquiry.
+func (q *Queries) GetQualificationsForEnquiryRespondents(ctx context.Context, enquiryID uuid.UUID) ([]InstructorQualification, error) {
+	rows, err := q.db.Query(ctx, getQualificationsForEnquiryRespondents, enquiryID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []InstructorQualification
+	for rows.Next() {
+		var i InstructorQualification
+		if err := rows.Scan(
+			&i.InstructorID,
+			&i.ActivityID,
+			&i.Level,
+			&i.QualifiedAt,
+			&i.ExpiresAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const getQualifiedInstructorsForActivities = `-- name: GetQualifiedInstructorsForActivities :many
 SELECT DISTINCT i.id, i.organisation_id, i.name, i.email, i.phone, i.telegram_chat_id, i.notification_channel, i.active, i.created_at
 FROM instructors i

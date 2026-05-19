@@ -620,6 +620,48 @@ func (h *Handler) AddBookingAssignment(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid instructor_id")
 		return
 	}
+
+	// Validate role against qualification level.
+	slot, err := h.q.GetEnquiryActivity(r.Context(), slotID)
+	if err != nil {
+		writeError(w, http.StatusNotFound, "activity slot not found")
+		return
+	}
+	switch body.Role {
+	case "lead":
+		qual, err := h.q.GetInstructorQualificationForActivity(r.Context(), db.GetInstructorQualificationForActivityParams{
+			InstructorID: instrID,
+			ActivityID:   slot.ActivityID,
+		})
+		if err != nil || (qual.Level != "basic" && qual.Level != "supervising") {
+			writeError(w, http.StatusBadRequest, "lead role requires basic or supervising qualification for this activity")
+			return
+		}
+	case "dual_supervisor":
+		qual, err := h.q.GetInstructorQualificationForActivity(r.Context(), db.GetInstructorQualificationForActivityParams{
+			InstructorID: instrID,
+			ActivityID:   slot.ActivityID,
+		})
+		if err != nil || qual.Level != "supervising" {
+			writeError(w, http.StatusBadRequest, "dual_supervisor role requires supervising qualification for this activity")
+			return
+		}
+		// A dual_supervision_assignments record must exist first.
+		if _, err := h.q.GetDualSupervisionForBookingInstructorSlot(r.Context(), db.GetDualSupervisionForBookingInstructorSlotParams{
+			BookingID:          booking.ID,
+			InstructorID:       instrID,
+			EnquiryActivityID1: slotID,
+		}); err != nil {
+			writeError(w, http.StatusBadRequest, "dual_supervisor role requires a dual supervision record — create one first")
+			return
+		}
+	case "assistant":
+		// Any qualification level is valid for assistant.
+	default:
+		writeError(w, http.StatusBadRequest, "role must be 'lead', 'assistant', or 'dual_supervisor'")
+		return
+	}
+
 	assignment, err := h.q.AddAssignment(r.Context(), db.AddAssignmentParams{
 		BookingID:         booking.ID,
 		EnquiryActivityID: slotID,
@@ -627,10 +669,103 @@ func (h *Handler) AddBookingAssignment(w http.ResponseWriter, r *http.Request) {
 		Role:              body.Role,
 	})
 	if err != nil {
+		if isUniqueViolation(err) {
+			writeError(w, http.StatusConflict, "this instructor is already assigned to this slot")
+			return
+		}
 		writeError(w, http.StatusInternalServerError, "failed to add assignment")
 		return
 	}
 	writeJSON(w, http.StatusCreated, assignment)
+}
+
+func (h *Handler) AddDualSupervision(w http.ResponseWriter, r *http.Request) {
+	enquiryID, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid enquiry id")
+		return
+	}
+	booking, err := h.q.GetBookingByEnquiry(r.Context(), enquiryID)
+	if err != nil {
+		writeError(w, http.StatusNotFound, "booking not found for this enquiry")
+		return
+	}
+	var body struct {
+		InstructorID       string `json:"instructor_id"`
+		EnquiryActivityID1 string `json:"enquiry_activity_id_1"`
+		EnquiryActivityID2 string `json:"enquiry_activity_id_2"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil ||
+		body.InstructorID == "" || body.EnquiryActivityID1 == "" || body.EnquiryActivityID2 == "" {
+		writeError(w, http.StatusBadRequest, "instructor_id, enquiry_activity_id_1 and enquiry_activity_id_2 are required")
+		return
+	}
+	instrID, err := uuid.Parse(body.InstructorID)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid instructor_id")
+		return
+	}
+	slotID1, err := uuid.Parse(body.EnquiryActivityID1)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid enquiry_activity_id_1")
+		return
+	}
+	slotID2, err := uuid.Parse(body.EnquiryActivityID2)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid enquiry_activity_id_2")
+		return
+	}
+
+	// Instructor must hold supervising qualification for both activities.
+	slot1, err := h.q.GetEnquiryActivity(r.Context(), slotID1)
+	if err != nil {
+		writeError(w, http.StatusNotFound, "activity slot 1 not found")
+		return
+	}
+	slot2, err := h.q.GetEnquiryActivity(r.Context(), slotID2)
+	if err != nil {
+		writeError(w, http.StatusNotFound, "activity slot 2 not found")
+		return
+	}
+	qual1, err := h.q.GetInstructorQualificationForActivity(r.Context(), db.GetInstructorQualificationForActivityParams{
+		InstructorID: instrID, ActivityID: slot1.ActivityID,
+	})
+	qual2, err2 := h.q.GetInstructorQualificationForActivity(r.Context(), db.GetInstructorQualificationForActivityParams{
+		InstructorID: instrID, ActivityID: slot2.ActivityID,
+	})
+	if err != nil || err2 != nil || qual1.Level != "supervising" || qual2.Level != "supervising" {
+		writeError(w, http.StatusBadRequest, "instructor must hold supervising qualification for both activities")
+		return
+	}
+
+	ds, err := h.q.CreateDualSupervision(r.Context(), db.CreateDualSupervisionParams{
+		BookingID:          booking.ID,
+		InstructorID:       instrID,
+		EnquiryActivityID1: slotID1,
+		EnquiryActivityID2: slotID2,
+	})
+	if err != nil {
+		if isUniqueViolation(err) {
+			writeError(w, http.StatusConflict, "dual supervision record already exists for this instructor and booking")
+			return
+		}
+		writeError(w, http.StatusInternalServerError, "failed to create dual supervision record")
+		return
+	}
+	writeJSON(w, http.StatusCreated, ds)
+}
+
+func (h *Handler) RemoveDualSupervision(w http.ResponseWriter, r *http.Request) {
+	dsID, err := uuid.Parse(chi.URLParam(r, "ds_id"))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid dual supervision id")
+		return
+	}
+	if err := h.q.RemoveDualSupervision(r.Context(), dsID); err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to remove dual supervision record")
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func (h *Handler) UpdateBookingAssignment(w http.ResponseWriter, r *http.Request) {

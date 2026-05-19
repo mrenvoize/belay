@@ -117,6 +117,70 @@ func (q *Queries) ExpirePolls(ctx context.Context) ([]AvailabilityPoll, error) {
 	return items, nil
 }
 
+const getActivePollsForInstructor = `-- name: GetActivePollsForInstructor :many
+SELECT ap.id, ap.enquiry_id, ap.instructor_id, ap.token, ap.channel, ap.sent_at, ap.expires_at, ap.status, ap.created_at, e.group_name, e.requested_date, e.preferred_time,
+       ar.response AS current_response,
+       ar.willing_to_dual_supervise AS current_dual_supervise
+FROM availability_polls ap
+JOIN enquiries e ON e.id = ap.enquiry_id
+LEFT JOIN availability_responses ar ON ar.poll_id = ap.id
+WHERE ap.instructor_id = $1
+  AND ap.status IN ('sent', 'pending')
+ORDER BY ap.expires_at
+`
+
+type GetActivePollsForInstructorRow struct {
+	ID                   uuid.UUID          `json:"id"`
+	EnquiryID            uuid.UUID          `json:"enquiry_id"`
+	InstructorID         uuid.UUID          `json:"instructor_id"`
+	Token                uuid.UUID          `json:"token"`
+	Channel              string             `json:"channel"`
+	SentAt               pgtype.Timestamptz `json:"sent_at"`
+	ExpiresAt            pgtype.Timestamptz `json:"expires_at"`
+	Status               string             `json:"status"`
+	CreatedAt            pgtype.Timestamptz `json:"created_at"`
+	GroupName            string             `json:"group_name"`
+	RequestedDate        pgtype.Date        `json:"requested_date"`
+	PreferredTime        *string            `json:"preferred_time"`
+	CurrentResponse      *string            `json:"current_response"`
+	CurrentDualSupervise *bool              `json:"current_dual_supervise"`
+}
+
+func (q *Queries) GetActivePollsForInstructor(ctx context.Context, instructorID uuid.UUID) ([]GetActivePollsForInstructorRow, error) {
+	rows, err := q.db.Query(ctx, getActivePollsForInstructor, instructorID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []GetActivePollsForInstructorRow
+	for rows.Next() {
+		var i GetActivePollsForInstructorRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.EnquiryID,
+			&i.InstructorID,
+			&i.Token,
+			&i.Channel,
+			&i.SentAt,
+			&i.ExpiresAt,
+			&i.Status,
+			&i.CreatedAt,
+			&i.GroupName,
+			&i.RequestedDate,
+			&i.PreferredTime,
+			&i.CurrentResponse,
+			&i.CurrentDualSupervise,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const getPollByID = `-- name: GetPollByID :one
 SELECT ap.id, ap.enquiry_id, ap.instructor_id, ap.token, ap.channel, ap.sent_at, ap.expires_at, ap.status, ap.created_at, i.name AS instructor_name, i.email AS instructor_email, i.telegram_chat_id AS instructor_telegram_chat_id
 FROM availability_polls ap
@@ -199,6 +263,42 @@ func (q *Queries) GetPollByToken(ctx context.Context, token uuid.UUID) (GetPollB
 		&i.InstructorTelegramChatID,
 	)
 	return i, err
+}
+
+const getPollRespondentsForEnquiry = `-- name: GetPollRespondentsForEnquiry :many
+SELECT i.name AS instructor_name, ap.status AS poll_status,
+       ar.response AS response
+FROM availability_polls ap
+JOIN instructors i ON i.id = ap.instructor_id
+LEFT JOIN availability_responses ar ON ar.poll_id = ap.id
+WHERE ap.enquiry_id = $1
+ORDER BY i.name
+`
+
+type GetPollRespondentsForEnquiryRow struct {
+	InstructorName string  `json:"instructor_name"`
+	PollStatus     string  `json:"poll_status"`
+	Response       *string `json:"response"`
+}
+
+func (q *Queries) GetPollRespondentsForEnquiry(ctx context.Context, enquiryID uuid.UUID) ([]GetPollRespondentsForEnquiryRow, error) {
+	rows, err := q.db.Query(ctx, getPollRespondentsForEnquiry, enquiryID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []GetPollRespondentsForEnquiryRow
+	for rows.Next() {
+		var i GetPollRespondentsForEnquiryRow
+		if err := rows.Scan(&i.InstructorName, &i.PollStatus, &i.Response); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const getPollsByEnquiry = `-- name: GetPollsByEnquiry :many
@@ -426,6 +526,39 @@ func (q *Queries) UpdatePollStatus(ctx context.Context, arg UpdatePollStatusPara
 		&i.ExpiresAt,
 		&i.Status,
 		&i.CreatedAt,
+	)
+	return i, err
+}
+
+const updateResponse = `-- name: UpdateResponse :one
+UPDATE availability_responses
+SET response = $2, willing_to_dual_supervise = $3, notes = $4
+WHERE poll_id = $1
+RETURNING id, poll_id, response, willing_to_dual_supervise, responded_at, notes
+`
+
+type UpdateResponseParams struct {
+	PollID                 uuid.UUID `json:"poll_id"`
+	Response               string    `json:"response"`
+	WillingToDualSupervise *bool     `json:"willing_to_dual_supervise"`
+	Notes                  *string   `json:"notes"`
+}
+
+func (q *Queries) UpdateResponse(ctx context.Context, arg UpdateResponseParams) (AvailabilityResponse, error) {
+	row := q.db.QueryRow(ctx, updateResponse,
+		arg.PollID,
+		arg.Response,
+		arg.WillingToDualSupervise,
+		arg.Notes,
+	)
+	var i AvailabilityResponse
+	err := row.Scan(
+		&i.ID,
+		&i.PollID,
+		&i.Response,
+		&i.WillingToDualSupervise,
+		&i.RespondedAt,
+		&i.Notes,
 	)
 	return i, err
 }

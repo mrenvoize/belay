@@ -208,16 +208,30 @@ func (h *Handler) InstructorCalendar(w http.ResponseWriter, r *http.Request) {
 	events := make([]calendar.BookingEvent, 0, len(rows))
 	for _, a := range rows {
 		events = append(events, calendar.BookingEvent{
-			BookingID:         a.BookingID,
-			EnquiryActivityID: a.SlotID,
-			ActivityNames:     a.ActivityName,
-			SiteName:          a.SiteName,
-			GroupName:         a.GroupName,
-			ParticipantCount:  int(a.ParticipantCount),
-			Role:              a.Role,
-			StartTime:         a.StartTime.Time,
-			EndTime:           a.EndTime.Time,
-			Status:            "CONFIRMED",
+			UID:              fmt.Sprintf("booking-%s-%s@belay", a.BookingID, a.SlotID),
+			ActivityNames:    a.ActivityName,
+			SiteName:         a.SiteName,
+			GroupName:        a.GroupName,
+			ParticipantCount: int(a.ParticipantCount),
+			Role:             a.Role,
+			StartTime:        a.StartTime.Time,
+			EndTime:          a.EndTime.Time,
+			Status:           "CONFIRMED",
+		})
+	}
+
+	tentative, _ := h.q.GetInstructorTentativeSlots(r.Context(), ct.InstructorID)
+	for _, t := range tentative {
+		events = append(events, calendar.BookingEvent{
+			UID:              fmt.Sprintf("tentative-%s-%s@belay", t.EnquiryID, t.SlotID),
+			ActivityNames:    t.ActivityName,
+			SiteName:         t.SiteName,
+			GroupName:        t.GroupName,
+			ParticipantCount: int(t.ParticipantCount),
+			Role:             "pending",
+			StartTime:        t.StartTime.Time,
+			EndTime:          t.EndTime.Time,
+			Status:           "TENTATIVE",
 		})
 	}
 	w.Header().Set("Content-Type", "text/calendar; charset=utf-8")
@@ -225,4 +239,96 @@ func (h *Handler) InstructorCalendar(w http.ResponseWriter, r *http.Request) {
 	if err := calendar.Write(w, instr.Name, events); err != nil {
 		slog.Error("ical write", "err", err)
 	}
+}
+
+func (h *Handler) InstructorPolls(w http.ResponseWriter, r *http.Request) {
+	session := SessionFromContext(r.Context())
+	if !session.SubjectID.Valid {
+		writeError(w, http.StatusInternalServerError, "session missing subject")
+		return
+	}
+	polls, err := h.q.GetActivePollsForInstructor(r.Context(), session.SubjectID.UUID)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to fetch polls")
+		return
+	}
+	if polls == nil {
+		polls = []db.GetActivePollsForInstructorRow{}
+	}
+
+	type pollWithRespondents struct {
+		db.GetActivePollsForInstructorRow
+		Respondents []db.GetPollRespondentsForEnquiryRow `json:"respondents"`
+	}
+	items := make([]pollWithRespondents, len(polls))
+	for i, p := range polls {
+		respondents, _ := h.q.GetPollRespondentsForEnquiry(r.Context(), p.EnquiryID)
+		if respondents == nil {
+			respondents = []db.GetPollRespondentsForEnquiryRow{}
+		}
+		items[i] = pollWithRespondents{
+			GetActivePollsForInstructorRow: p,
+			Respondents:                    respondents,
+		}
+	}
+	writeJSON(w, http.StatusOK, items)
+}
+
+func (h *Handler) UpdateInstructorPollResponse(w http.ResponseWriter, r *http.Request) {
+	session := SessionFromContext(r.Context())
+	if !session.SubjectID.Valid {
+		writeError(w, http.StatusInternalServerError, "session missing subject")
+		return
+	}
+	pollID, err := uuid.Parse(chi.URLParam(r, "poll_id"))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid poll_id")
+		return
+	}
+	poll, err := h.q.GetPollByID(r.Context(), pollID)
+	if err != nil {
+		writeError(w, http.StatusNotFound, "poll not found")
+		return
+	}
+	if poll.InstructorID != session.SubjectID.UUID {
+		writeError(w, http.StatusForbidden, "not your poll")
+		return
+	}
+
+	var body struct {
+		Response               string  `json:"response"`
+		WillingToDualSupervise *bool   `json:"willing_to_dual_supervise"`
+		Notes                  *string `json:"notes"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid body")
+		return
+	}
+	if body.Response != "available" && body.Response != "maybe" && body.Response != "unavailable" {
+		writeError(w, http.StatusBadRequest, "response must be available, maybe, or unavailable")
+		return
+	}
+
+	existing, err := h.q.GetResponseByPoll(r.Context(), pollID)
+	if err != nil {
+		writeError(w, http.StatusConflict, "no existing response to update; submit via poll link")
+		return
+	}
+	// Enforce no-downgrade-from-available rule.
+	if existing.Response == "available" && body.Response != "available" {
+		writeError(w, http.StatusUnprocessableEntity, "cannot change response once marked available; contact an admin")
+		return
+	}
+
+	updated, err := h.q.UpdateResponse(r.Context(), db.UpdateResponseParams{
+		PollID:                pollID,
+		Response:              body.Response,
+		WillingToDualSupervise: body.WillingToDualSupervise,
+		Notes:                 body.Notes,
+	})
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to update response")
+		return
+	}
+	writeJSON(w, http.StatusOK, updated)
 }

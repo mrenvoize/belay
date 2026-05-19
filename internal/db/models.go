@@ -156,3 +156,10 @@ type Site struct {
 	Address        *string            `json:"address"`
 	CreatedAt      pgtype.Timestamptz `json:"created_at"`
 }
+
+type TelegramConnectToken struct {
+	Token        string             `json:"token"`
+	InstructorID uuid.UUID          `json:"instructor_id"`
+	ExpiresAt    pgtype.Timestamptz `json:"expires_at"`
+	UsedAt       pgtype.Timestamptz `json:"used_at"`
+}

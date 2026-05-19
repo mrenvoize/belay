@@ -51,3 +51,10 @@ ORDER BY ea.start_time NULLS LAST, ea.id;
 
 -- name: GetEnquiryActivity :one
 SELECT * FROM enquiry_activities WHERE id = $1;
+
+-- name: GetActivityNamesForEnquiries :many
+SELECT ea.enquiry_id, a.name AS activity_name
+FROM enquiry_activities ea
+JOIN activities a ON a.id = ea.activity_id
+WHERE ea.enquiry_id = ANY($1::uuid[])
+ORDER BY ea.enquiry_id, a.name;

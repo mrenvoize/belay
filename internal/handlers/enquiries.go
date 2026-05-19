@@ -135,6 +135,11 @@ func (h *Handler) CreateEnquiry(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid requested_date format (expected YYYY-MM-DD)")
 		return
 	}
+	var slotStart pgtype.Timestamptz
+	if pt, err := time.Parse("15:04", body.PreferredTime); err == nil {
+		combined := time.Date(t.Year(), t.Month(), t.Day(), pt.Hour(), pt.Minute(), 0, 0, time.UTC)
+		slotStart = pgtype.Timestamptz{Time: combined, Valid: true}
+	}
 	enquiry, err := h.q.CreateEnquiry(r.Context(), db.CreateEnquiryParams{
 		OrganisationID:   org.ID,
 		ContactName:      body.ContactName,
@@ -163,6 +168,7 @@ func (h *Handler) CreateEnquiry(w http.ResponseWriter, r *http.Request) {
 			EnquiryID:        enquiry.ID,
 			ActivityID:       activityID,
 			ParticipantCount: body.ParticipantCount,
+			StartTime:        slotStart,
 		}); err != nil {
 			slog.ErrorContext(r.Context(), "failed to add enquiry activity", "activity_id", activityID, "err", err)
 			continue
@@ -221,6 +227,11 @@ func (h *Handler) ListPublicActivities(w http.ResponseWriter, r *http.Request) {
 
 // --- Admin ---
 
+type enquiryListItem struct {
+	db.Enquiry
+	ActivityNames []string `json:"activity_names"`
+}
+
 func (h *Handler) ListEnquiries(w http.ResponseWriter, r *http.Request) {
 	orgID, ok := h.resolveOrgID(w, r)
 	if !ok {
@@ -237,7 +248,26 @@ func (h *Handler) ListEnquiries(w http.ResponseWriter, r *http.Request) {
 	if enquiries == nil {
 		enquiries = []db.Enquiry{}
 	}
-	writeJSON(w, http.StatusOK, enquiries)
+
+	ids := make([]uuid.UUID, len(enquiries))
+	for i, e := range enquiries {
+		ids[i] = e.ID
+	}
+	actRows, _ := h.q.GetActivityNamesForEnquiries(r.Context(), ids)
+	actMap := make(map[uuid.UUID][]string)
+	for _, row := range actRows {
+		actMap[row.EnquiryID] = append(actMap[row.EnquiryID], row.ActivityName)
+	}
+
+	items := make([]enquiryListItem, len(enquiries))
+	for i, e := range enquiries {
+		names := actMap[e.ID]
+		if names == nil {
+			names = []string{}
+		}
+		items[i] = enquiryListItem{Enquiry: e, ActivityNames: names}
+	}
+	writeJSON(w, http.StatusOK, items)
 }
 
 type enquiryPollDetail struct {
@@ -247,10 +277,11 @@ type enquiryPollDetail struct {
 
 type enquiryDetailResponse struct {
 	db.Enquiry
-	Activities  []db.GetEnquiryActivitiesRow     `json:"activities"`
-	Polls       []enquiryPollDetail               `json:"polls"`
-	Booking     *db.Booking                      `json:"booking,omitempty"`
-	Assignments []db.GetAssignmentsByBookingRow   `json:"assignments,omitempty"`
+	Activities       []db.GetEnquiryActivitiesRow       `json:"activities"`
+	Polls            []enquiryPollDetail                 `json:"polls"`
+	Booking          *db.Booking                        `json:"booking,omitempty"`
+	Assignments      []db.GetAssignmentsByBookingRow     `json:"assignments,omitempty"`
+	DualSupervisions []db.DualSupervisionAssignment      `json:"dual_supervisions,omitempty"`
 }
 
 func (h *Handler) GetEnquiryDetail(w http.ResponseWriter, r *http.Request) {
@@ -286,6 +317,9 @@ func (h *Handler) GetEnquiryDetail(w http.ResponseWriter, r *http.Request) {
 		resp.Booking = &booking
 		if assignments, err := h.q.GetAssignmentsByBooking(r.Context(), booking.ID); err == nil {
 			resp.Assignments = assignments
+		}
+		if ds, err := h.q.GetDualSupervisionsByBooking(r.Context(), booking.ID); err == nil {
+			resp.DualSupervisions = ds
 		}
 	}
 	writeJSON(w, http.StatusOK, resp)
@@ -405,6 +439,32 @@ func (h *Handler) ConfirmEnquiry(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := h.notifier.Send(r.Context(), "email", enquiry.ContactEmail, enquiry.ContactName, confirmMsg); err != nil {
 		slog.ErrorContext(r.Context(), "failed to send booking confirmation email", "err", err)
+	}
+
+	// Notify each assigned instructor.
+	if assignments, err := h.q.GetAssignmentsByBooking(r.Context(), booking.ID); err == nil {
+		seen := map[uuid.UUID]bool{}
+		for _, a := range assignments {
+			if seen[a.InstructorID] {
+				continue
+			}
+			seen[a.InstructorID] = true
+			instr, err := h.q.GetInstructor(r.Context(), a.InstructorID)
+			if err != nil {
+				continue
+			}
+			instrMsg := notify.Message{
+				Subject: fmt.Sprintf("Booking confirmed: %s on %s", enquiry.GroupName, enquiry.RequestedDate.Time.Format("2 Jan 2006")),
+				Body: fmt.Sprintf(
+					"Hi %s,\n\nYou've been assigned to a confirmed booking:\n\nGroup: %s\nDate: %s\nParticipants: %d\n\nThank you for volunteering!",
+					instr.Name, enquiry.GroupName, dateStr, enquiry.ParticipantCount,
+				),
+			}
+			contact, contactID := instrContact(instr.NotificationChannel, instr.Email, instr.TelegramChatID)
+			if err := h.notifier.Send(r.Context(), contact, contactID, instr.Name, instrMsg); err != nil {
+				slog.ErrorContext(r.Context(), "failed to send instructor confirmation", "instructor_id", instr.ID, "err", err)
+			}
+		}
 	}
 
 	writeJSON(w, http.StatusOK, updated)

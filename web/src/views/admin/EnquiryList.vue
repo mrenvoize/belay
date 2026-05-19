@@ -68,9 +68,11 @@ watch(statusFilter, load)
         <thead class="bg-gray-50 border-b border-gray-200">
           <tr>
             <th class="px-5 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wide">Group</th>
+            <th class="px-5 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wide">Activities</th>
             <th class="px-5 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wide">Date</th>
             <th class="px-5 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wide">Participants</th>
             <th class="px-5 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wide">Contact</th>
+            <th class="px-5 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wide">Received</th>
             <th class="px-5 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wide">Status</th>
           </tr>
         </thead>
@@ -88,9 +90,11 @@ watch(statusFilter, load)
                 {{ enq.group_name }}
               </RouterLink>
             </td>
+            <td class="px-5 py-3 text-gray-600 text-xs">{{ enq.activity_names.join(', ') || '—' }}</td>
             <td class="px-5 py-3 text-gray-600">{{ enq.requested_date }}</td>
             <td class="px-5 py-3 text-gray-600">{{ enq.participant_count }}</td>
             <td class="px-5 py-3 text-gray-600">{{ enq.contact_name }}</td>
+            <td class="px-5 py-3 text-gray-500 text-xs">{{ new Date(enq.created_at).toLocaleDateString() }}</td>
             <td class="px-5 py-3">
               <span :class="['text-xs font-medium px-2 py-0.5 rounded-full', statusColour[enq.status]]">
                 {{ enq.status }}

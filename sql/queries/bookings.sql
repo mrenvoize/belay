@@ -52,6 +52,36 @@ JOIN booking_assignments ba ON ba.booking_id = b.id
 WHERE ba.instructor_id = $1
 ORDER BY e.requested_date;
 
+-- name: GetDualSupervisionForBookingInstructorSlot :one
+SELECT * FROM dual_supervision_assignments
+WHERE booking_id = $1
+  AND instructor_id = $2
+  AND (enquiry_activity_id_1 = $3 OR enquiry_activity_id_2 = $3);
+
+-- name: GetInstructorTentativeSlots :many
+-- Returns activity slots for enquiries where the instructor responded available/maybe
+-- but the enquiry is not yet confirmed/declined/cancelled.
+SELECT
+  e.id AS enquiry_id,
+  ea.id AS slot_id,
+  ea.start_time,
+  ea.end_time,
+  ea.participant_count,
+  a.name AS activity_name,
+  COALESCE(s.name, '') AS site_name,
+  e.group_name
+FROM availability_responses ar
+JOIN availability_polls ap ON ap.id = ar.poll_id
+JOIN enquiries e ON e.id = ap.enquiry_id
+JOIN enquiry_activities ea ON ea.enquiry_id = e.id
+JOIN activities a ON a.id = ea.activity_id
+LEFT JOIN sites s ON s.id = ea.site_id
+WHERE ap.instructor_id = $1
+  AND ar.response IN ('available', 'maybe')
+  AND e.status NOT IN ('confirmed', 'declined', 'cancelled')
+  AND ea.start_time IS NOT NULL
+ORDER BY ea.start_time;
+
 -- name: GetInstructorAssignmentsWithDetails :many
 SELECT
   ba.id,

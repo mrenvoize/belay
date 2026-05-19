@@ -6,21 +6,19 @@ import (
 	"time"
 
 	ics "github.com/arran4/golang-ical"
-	"github.com/google/uuid"
 )
 
-// BookingEvent represents a confirmed booking activity for the iCal feed.
+// BookingEvent represents one activity slot in an instructor's iCal feed.
 type BookingEvent struct {
-	BookingID         uuid.UUID
-	EnquiryActivityID uuid.UUID
-	ActivityNames     string
-	SiteName          string
-	GroupName         string
-	ParticipantCount  int
-	Role              string
-	StartTime         time.Time
-	EndTime           time.Time
-	Status            string // "CONFIRMED" or "TENTATIVE"
+	UID              string // unique iCal identifier, e.g. "booking-<id>-<slot>@belay"
+	ActivityNames    string
+	SiteName         string
+	GroupName        string
+	ParticipantCount int
+	Role             string
+	StartTime        time.Time
+	EndTime          time.Time
+	Status           string // "CONFIRMED" or "TENTATIVE"
 }
 
 // Write renders an iCal calendar containing the given events to w.
@@ -32,7 +30,7 @@ func Write(w io.Writer, instructorName string, events []BookingEvent) error {
 	cal.SetXWRTimezone("UTC")
 
 	for _, e := range events {
-		ev := cal.AddEvent(fmt.Sprintf("booking-%s-%s@belay", e.BookingID, e.EnquiryActivityID))
+		ev := cal.AddEvent(e.UID)
 		ev.SetSummary(fmt.Sprintf("%s at %s", e.ActivityNames, e.SiteName))
 		ev.SetDescription(fmt.Sprintf("Group: %s\nParticipants: %d\nRole: %s",
 			e.GroupName, e.ParticipantCount, e.Role))

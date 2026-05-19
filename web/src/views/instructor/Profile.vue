@@ -1,5 +1,5 @@
 <script setup>
-import { ref, reactive, onMounted, onUnmounted } from 'vue'
+import { ref, reactive, computed, onMounted, onUnmounted } from 'vue'
 import QRCode from 'qrcode'
 import client from '@/api/client.js'
 
@@ -8,6 +8,37 @@ const saving = ref(false)
 const saved = ref(false)
 const error = ref('')
 const icalUrl = ref('')
+
+const qualifications = ref([])
+const activities = ref([])
+
+const qualifiedActivityIds = computed(() => new Set(qualifications.value.map(q => q.activity_id)))
+const unqualifiedActivities = computed(() => activities.value.filter(a => !qualifiedActivityIds.value.has(a.id)))
+
+function expiryStatus(q) {
+  if (!q.expires_at) return 'none'
+  const expires = new Date(q.expires_at)
+  const daysLeft = Math.floor((expires - new Date()) / (1000 * 60 * 60 * 24))
+  if (daysLeft < 0) return 'expired'
+  if (daysLeft < 90) return 'expiring'
+  return 'valid'
+}
+function expiryBadgeClass(q) {
+  const s = expiryStatus(q)
+  if (s === 'expired') return 'bg-red-100 text-red-700'
+  if (s === 'expiring') return 'bg-amber-100 text-amber-700'
+  return 'bg-green-100 text-green-700'
+}
+function expiryLabel(q) {
+  if (!q.expires_at) return null
+  const s = expiryStatus(q)
+  if (s === 'expired') return `Expired ${q.expires_at}`
+  if (s === 'expiring') return `Expires ${q.expires_at}`
+  return `Valid until ${q.expires_at}`
+}
+function levelLabel(level) {
+  return { supervising: 'Supervising', basic: 'Basic', training: 'Training' }[level] ?? level
+}
 
 const form = reactive({
   notification_channel: 'email',
@@ -25,13 +56,19 @@ let connectTimeout = null
 
 onMounted(async () => {
   try {
-    const { data } = await client.get('/instructor/me')
+    const [meRes, qualsRes, activitiesRes] = await Promise.all([
+      client.get('/instructor/me'),
+      client.get('/instructor/qualifications'),
+      client.get('/instructor/activities'),
+    ])
     Object.assign(form, {
-      notification_channel: data.notification_channel,
-      phone: data.phone ?? '',
+      notification_channel: meRes.data.notification_channel,
+      phone: meRes.data.phone ?? '',
     })
-    telegramVerified.value = !!(data.telegram_chat_id)
-    icalUrl.value = data.ical_url ?? ''
+    telegramVerified.value = !!(meRes.data.telegram_chat_id)
+    icalUrl.value = meRes.data.ical_url ?? ''
+    qualifications.value = qualsRes.data ?? []
+    activities.value = activitiesRes.data ?? []
   } finally {
     loading.value = false
   }
@@ -233,6 +270,46 @@ async function submit() {
         >
           Copy
         </button>
+      </div>
+    </div>
+
+    <!-- Qualifications -->
+    <div class="mt-10 pt-8 border-t border-gray-200">
+      <h2 class="text-sm font-semibold text-gray-900 mb-4">My qualifications</h2>
+
+      <div v-if="qualifications.length" class="space-y-2 mb-6">
+        <div
+          v-for="q in qualifications"
+          :key="q.activity_id"
+          class="flex items-center justify-between bg-white border border-gray-200 rounded-lg px-4 py-3 text-sm"
+        >
+          <div>
+            <span class="font-medium text-gray-900">{{ q.activity_name }}</span>
+            <span class="ml-2 text-xs font-medium px-1.5 py-0.5 rounded bg-gray-100 text-gray-600">
+              {{ levelLabel(q.level) }}
+            </span>
+            <span class="ml-2 text-gray-500">from {{ q.qualified_at }}</span>
+          </div>
+          <div v-if="q.expires_at" :class="['text-xs font-medium px-2 py-0.5 rounded', expiryBadgeClass(q)]">
+            {{ expiryLabel(q) }}
+          </div>
+          <div v-else class="text-xs text-gray-400">No expiry</div>
+        </div>
+      </div>
+      <p v-else class="text-sm text-gray-400 mb-6">No qualifications recorded yet. Contact an admin to update your record.</p>
+
+      <div v-if="unqualifiedActivities.length" class="pt-4 border-t border-gray-100">
+        <p class="text-xs font-medium text-gray-500 uppercase tracking-wide mb-2">Other activities available</p>
+        <p class="text-sm text-gray-500 mb-3">Speak to an admin if you'd like to train for any of these.</p>
+        <div class="space-y-1">
+          <div
+            v-for="a in unqualifiedActivities"
+            :key="a.id"
+            class="text-sm text-gray-700 px-2"
+          >
+            {{ a.name }}<span v-if="a.description" class="text-gray-400 ml-1">— {{ a.description }}</span>
+          </div>
+        </div>
       </div>
     </div>
   </div>

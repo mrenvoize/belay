@@ -99,6 +99,9 @@ func NewRouter(pool *pgxpool.Pool, cfg *config.Config) http.Handler {
 		r.Post("/admin/enquiries/{id}/assignments", h.AddBookingAssignment)
 		r.Put("/admin/enquiries/{id}/assignments/{assignment_id}", h.UpdateBookingAssignment)
 		r.Delete("/admin/enquiries/{id}/assignments/{assignment_id}", h.RemoveBookingAssignment)
+
+		r.Post("/admin/enquiries/{id}/dual-supervision", h.AddDualSupervision)
+		r.Delete("/admin/enquiries/{id}/dual-supervision/{ds_id}", h.RemoveDualSupervision)
 	})
 
 	// Instructor-only routes
@@ -111,6 +114,8 @@ func NewRouter(pool *pgxpool.Pool, cfg *config.Config) http.Handler {
 		r.Get("/instructor/qualifications", h.InstructorQualifications)
 		r.Get("/instructor/activities", h.InstructorActivities)
 		r.Get("/instructor/bookings", h.InstructorBookings)
+		r.Get("/instructor/polls", h.InstructorPolls)
+		r.Put("/instructor/polls/{poll_id}", h.UpdateInstructorPollResponse)
 	})
 
 	return r

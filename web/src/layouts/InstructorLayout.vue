@@ -33,11 +33,11 @@ async function logout() {
             My Bookings
           </RouterLink>
           <RouterLink
-            :to="{ name: 'instructor-qualifications' }"
+            :to="{ name: 'instructor-polls' }"
             class="text-sm text-gray-600 hover:text-gray-900"
             active-class="text-gray-900 font-medium"
           >
-            My Qualifications
+            Active Polls
           </RouterLink>
           <span class="text-gray-300">|</span>
           <span class="text-sm text-gray-500">{{ auth.user?.email }}</span>
